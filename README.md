@@ -9,8 +9,7 @@ any screen edge and never steals focus from your app.
 Free and open source. Works offline, with no account and no telemetry.
 
 **[⬇ Download PenBar.exe](https://github.com/z1ad/PenBar/releases/latest)** ·
-`winget install z1ad.PenBar` · [Website](https://z1ad.github.io/PenBar/) ·
-[What's new](CHANGELOG.md)
+[Website](https://z1ad.github.io/PenBar/) · [What's new](CHANGELOG.md)
 
 ![PenBar demo: handwriting with word-by-word undo, swapping to the keyboard, swipe typing, word suggestions, symbol pages, dictation, resizing the pad, copy and paste, Last App, and docking along the bottom or the side](assets/demo.gif)
 
@@ -18,12 +17,12 @@ Free and open source. Works offline, with no account and no telemetry.
 
 PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 
-- **Pen, keyboard and voice, one tap apart.** Write, Keyboard and Dictate sit
-  side by side, and one tap on the pad flips between handwriting and typing.
+- **Pen, keyboard and voice, one tap apart.** Write opens one pad with
+  handwriting on top and a keyboard below, and Dictate sits right next to it.
 - **Undo that respects your writing.** Handwriting is undone **one word at a
   time**, so a slip never costs you a whole sentence.
 - **Every shortcut at your fingertips.** Copy, Paste, Undo, Tab, Enter,
-  Alt+Tab and Screenshot are a single tap.
+  Alt+Tab and Screenshot are a single tap, and so are your favourite apps.
 - **A keyboard built for real work.** A full number row, Ctrl/Alt/Win keys,
   F keys, arrows, swipe typing and word suggestions.
 
@@ -36,7 +35,8 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 - **Undo and Redo work word by word** for anything you wrote on the pad.
 - Your palm can rest on the screen. Touches outside the writing area are
   ignored, and you can write with a pen or a finger.
-- Space, Backspace, Tab and Enter buttons sit beside the writing area.
+- Space, Backspace, Tab and Enter buttons sit along the bottom, and you can
+  write around them.
 - Uses the handwriting recognizer built into Windows, so it works offline.
 
 ### ⌨️ Keyboard
@@ -52,23 +52,27 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 - An emoji button opens the Windows emoji panel.
 
 ### ✍️⌨️ Both at once
-- The split button on the pad shows the writing area on top and the keyboard
-  below, so you can write and type without switching. Tap it again to go back.
+- The pad shows the writing area on top and the keyboard below, so you can
+  write and type without switching. Prefer them apart? Choose separate
+  handwriting and keyboard panels in Settings → Pad, with a button to swap
+  between them.
 
 ### 🎤 Dictation
 - **Dictate** starts Windows voice typing in the app you're using.
 - Prefer no overlay? Switch to the offline, inline mode in the tray menu.
 
 ### 👆 Works with your text fields
-- **Tap a text field** with the pen or a finger and the pad or keyboard opens
-  (whichever you used last). Tap somewhere else and it closes. This can be
-  turned off in the tray menu or Settings.
+- **Tap a text field** with the pen or a finger and the pad opens. Tap
+  somewhere else and it closes. This can be turned off in the tray menu or
+  Settings → Pad.
 
 ### 🧰 Shortcut toolbar
-- **Write · Keyboard · Dictate · Default** (the Windows touch keyboard)
+- **Write** (the pad) · **Dictate**
 - **Undo · Redo · Copy · Paste**
 - **Backspace · Tab · Enter**
 - **Last App** (Alt+Tab) · **Task View** · **Screenshot**
+- Your **app buttons**, and an optional **Minimize** button
+- Every button can be hidden, or added to the minimal view (Settings → Toolbar).
 
 ### 📐 Fits your screen
 - **Dock** to the left, right, top or bottom edge, or let it float. Drag it
@@ -78,9 +82,9 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 - **Settings** (the gear on the bar): labels, tiny / small / normal / large buttons,
   which buttons the toolbar and the minimal view show, one combined pad or
   separate handwriting and keyboard panels, and checking GitHub for updates.
-  The **Customise** tab picks the keyboard layout (QWERTY, AZERTY, QWERTZ,
-  Dvorak or Colemak), ink colour and thickness, and how long to hold a key for
-  accents. **Export** and **Import** copy your settings to another device (bar
+  The **Customise** tab picks the theme, the keyboard layout (QWERTY, AZERTY,
+  QWERTZ, Dvorak or Colemak), Shift symbols on the keys, ink colour and
+  thickness, and how long to hold a key for accents. **Export** and **Import** copy your settings to another device (bar
   and pad positions stay with each screen); **Reset to defaults** starts over.
 - **App buttons** (Settings → Apps): tick built-in buttons for Claude, ChatGPT,
   Antigravity, Paint, Whiteboard, OneNote, Notepad, Terminal and more (all off until
@@ -93,8 +97,8 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 - **Resize** the pad by dragging its corner, or tap the corner to shrink it to
   the smallest size.
 - **Themes**: follows Windows light or dark mode, or pick Blue, Green,
-  Purple, Pink, Orange, Yellow, Silver or Black in Settings → Customise. The pad and keyboard never
-  take focus, so your cursor stays where it was.
+  Purple, Pink, Orange, Yellow, Silver or Black in Settings → Customise.
+- The pad and keyboard **never take focus**, so your cursor stays where it was.
 - **Auto-minimizes** when you attach a keyboard and expands again in tablet
   mode. It can start with Windows.
 
@@ -118,17 +122,9 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 
 No other software needed.
 
-- **winget** (built into Windows 11). Open Terminal and run:
-
-  ```powershell
-  winget install z1ad.PenBar
-  ```
-
-  Then start it by typing `PenBar` in Terminal or the Run box (Win+R).
-
-- **Or download** `PenBar.exe` from the
-  [latest release](https://github.com/z1ad/PenBar/releases/latest), put it in
-  a permanent folder, and double-click it.
+Download `PenBar.exe` from the
+[latest release](https://github.com/z1ad/PenBar/releases/latest), put it in a
+permanent folder, and double-click it.
 
 The app isn't code-signed yet, so Windows may show **"Windows protected your
 PC"** the first time. Choose **More info → Run anyway**. Settings are saved in
@@ -159,20 +155,21 @@ icon and choose **Exit**.
 
 ## Tips
 
-- **Swap input fast:** the pen / keyboard button at the top of the pad
-  switches between handwriting and the keyboard, keeping the pad where it is.
+- **Short on space?** Tap the pad's resize corner to shrink it to its
+  smallest size, or turn on the **Minimize** button to tuck the toolbar away.
 - **Tab for autocomplete:** in VS Code, terminals, Copilot or the browser
   address bar, tap **Tab** to accept a suggestion without a keyboard.
 - **Accents:** hold a letter on the keyboard, slide to the one you want, and
   lift.
-- **Shortcuts:** tap Ctrl (it turns blue), then tap a key. For example, Ctrl
+- **Shortcuts:** tap Ctrl (it lights up), then tap a key. For example, Ctrl
   then S saves.
 
-**Tray menu** (right-click the tray icon): open Settings or the handwriting pad, choose a
-dock edge, add a space after each word, choose what Undo does outside the pad,
-minimize when a keyboard is attached, choose a dictation mode, start with
-Windows, set how long a pause types your handwriting (0.6–2 s), and reset
-positions.
+**Tray menu** (right-click the tray icon): open Settings or the handwriting
+pad, choose a dock edge, add a space after each word, choose what Undo does
+outside the pad, minimize when a keyboard is attached, open the pad when
+tapping a text field, choose a dictation mode, start with Windows, set how
+long a pause types your handwriting (0.6–2 s), reset the bar and pad
+positions, and check for updates.
 
 ## Optional Windows settings
 
@@ -191,7 +188,7 @@ Setting names can differ slightly between Windows 11 versions.
 ## Uninstall
 
 1. In the tray menu, untick **Start with Windows**, then choose **Exit**.
-2. Remove PenBar: `winget uninstall z1ad.PenBar`, or delete the PenBar folder.
+2. Delete `PenBar.exe` (or the PenBar folder).
 3. Optionally delete the settings folder `%APPDATA%\PenBar`.
 
 ## Building the app
