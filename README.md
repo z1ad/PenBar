@@ -10,7 +10,7 @@ Free and open source. Works offline, with no account and no telemetry.
 
 **[⬇ Download PenBar.exe](https://github.com/z1ad/PenBar/releases/latest)** ·
 `winget install z1ad.PenBar` · [Website](https://z1ad.github.io/PenBar/) ·
-[What's new in 1.1](CHANGELOG.md)
+[What's new](CHANGELOG.md)
 
 ![PenBar demo: handwriting with word-by-word undo, swapping to the keyboard, swipe typing, word suggestions, symbol pages, dictation, resizing the pad, copy and paste, Last App, and docking along the bottom or the side](assets/demo.gif)
 

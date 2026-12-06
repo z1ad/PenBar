@@ -929,9 +929,11 @@ TestHandwriting() {
         return
     }
     old := delayMs, delayMs := 300
+    MonitorGetWorkArea(MonitorGetPrimary(), &wl, &wt)   ; a known size: earlier tests and small screens leave it short
+    WinMove(wl, wt, 760, 440, pad), PadLayout()
     ; "lo" in the writing area, with the mouse
     x0 := writeRect.l + 40, y0 := writeRect.t + 20, hgt := Min(90, writeRect.b - writeRect.t - 40)
-    Ok("writing area is big enough to write in", hgt >= 40)
+    Ok("writing area is big enough to write in (" writeRect.r - writeRect.l "x" writeRect.b - writeRect.t ")", hgt >= 40)
     WriteStroke([[x0, y0], [x0, y0 + hgt // 2], [x0, y0 + hgt]])
     Ok("ink drawn", strokes.Length = 1)
     Ok("Clear shows while there is ink", clearBtn.icon.Visible)
