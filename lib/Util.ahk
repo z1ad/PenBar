@@ -1,0 +1,91 @@
+; Util.ahk - small list helpers, the pad's size rules and the update check's
+; reading of GitHub's answer. Pure, so tests\run-tests.ahk can check them.
+
+InArray(arr, val) {
+    for v in arr
+        if v == val
+            return true
+    return false
+}
+
+; Position of v in arr (1 when it isn't there: the first choice).
+IndexOf(arr, v) {
+    for i, x in arr
+        if x = v
+            return i
+    return 1
+}
+
+; arr with v in it (on) or not (off), as a new array; empty entries dropped.
+ListSet(arr, v, on) {
+    out := []
+    for x in arr
+        if x != "" && x != v
+            out.Push(x)
+    if on
+        out.Push(v)
+    return out
+}
+
+JoinList(arr) {
+    s := ""
+    for x in arr
+        s .= (s = "" ? "" : ",") x
+    return s
+}
+
+; list (objects with a name) sorted by name, ignoring case.
+SortedByName(list) {
+    if !list.Length
+        return []
+    s := ""
+    for i, a in list
+        s .= StrReplace(a.name, "`t", " ") "`t" i "`n"
+    out := []
+    for line in StrSplit(Sort(RTrim(s, "`n")), "`n")
+        out.Push(list[Integer(StrSplit(line, "`t")[2])])
+    return out
+}
+
+; ---- pad sizes (dpi: screen DPI; sizes in physical pixels unless noted) --------
+PAD_MIN_INK := 60, KB_ASPECT := 0.36, KB_MAX_H := 230
+
+; Smallest pad [w, h] for a mode: a usable writing / keyboard area below the
+; top row (topH physical), minW and btnH logical. The writing pad has its keys
+; (Space, Backspace, Tab, Enter, resize) in one row along the bottom.
+PadMinSize(mode, topH, minW, btnH, dpi) {
+    k := dpi / 96
+    w := Round(minW * k)
+    h := mode = "both" ? topH + Round(PAD_MIN_INK * k) + Min(Round(w * KB_ASPECT), Round(KB_MAX_H * k))
+       : mode = "keys" ? topH + Round(170 * k)
+       : topH + Round(PAD_MIN_INK * k) + Round((btnH + 8) * k)
+    return [w + 2, h + 2]
+}
+
+; Keyboard height in the combined pad: set by its width cw, so the keys keep
+; their shape; whatever is left of avail goes to the writing area.
+PadKbHeight(cw, avail, square, dpi) {
+    k := dpi / 96
+    want := square ? SquareKbHeight(cw, dpi) : Min(Round(cw * KB_ASPECT), Round(KB_MAX_H * k))
+    return Max(Round(90 * k), Min(want, avail - Round(PAD_MIN_INK * k)))
+}
+
+; Keyboard height that makes the keys square at width cw: rows are 14 units
+; wide and there are 5 rows.
+KbGap(dpi) => Max(3, Round(4 * dpi / 96))
+SquareKbHeight(cw, dpi) {
+    gap := KbGap(dpi)
+    keyW := (cw - gap) / 14 - gap
+    return Round(5 * keyW + 6 * gap)
+}
+
+; ---- update check ------------------------------------------------------------------
+; GitHub's answer about the latest release: {msg, newer} (newer: the newer
+; version, or "" when there is none or the answer couldn't be read).
+ReleaseCheck(status, body, current) {
+    if status != 200 || !RegExMatch(body, '"tag_name"\s*:\s*"v?([^"]+)"', &m)
+        return {msg: "Couldn't read the latest release (HTTP " status ").", newer: ""}
+    if VerCompare(m[1], current) > 0
+        return {msg: "PenBar " m[1] " is available (you have " current ").", newer: m[1]}
+    return {msg: "You have the latest version (" current ").", newer: ""}
+}

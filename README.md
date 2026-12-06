@@ -51,9 +51,18 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
   Ctrl+S or Alt+F4 work.
 - An emoji button opens the Windows emoji panel.
 
+### ✍️⌨️ Both at once
+- The split button on the pad shows the writing area on top and the keyboard
+  below, so you can write and type without switching. Tap it again to go back.
+
 ### 🎤 Dictation
 - **Dictate** starts Windows voice typing in the app you're using.
 - Prefer no overlay? Switch to the offline, inline mode in the tray menu.
+
+### 👆 Works with your text fields
+- **Tap a text field** with the pen or a finger and the pad or keyboard opens
+  (whichever you used last). Tap somewhere else and it closes. This can be
+  turned off in the tray menu or Settings.
 
 ### 🧰 Shortcut toolbar
 - **Write · Keyboard · Dictate · Default** (the Windows touch keyboard)
@@ -65,11 +74,27 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 - **Dock** to the left, right, top or bottom edge, or let it float. Drag it
   away from an edge to float it, or back to an edge to dock it again.
 - **Horizontal or vertical**, **labels on or off**, and **minimize** to a
-  compact Write / Keyboard / Dictate strip. The arrow points the way it opens.
+  compact strip. The arrow points the way it opens.
+- **Settings** (the gear on the bar): labels, tiny / small / normal / large buttons,
+  which buttons the toolbar and the minimal view show, one combined pad or
+  separate handwriting and keyboard panels, and checking GitHub for updates.
+  The **Customise** tab picks the keyboard layout (QWERTY, AZERTY, QWERTZ,
+  Dvorak or Colemak), ink colour and thickness, and how long to hold a key for
+  accents. **Export** and **Import** copy your settings to another device (bar
+  and pad positions stay with each screen); **Reset to defaults** starts over.
+- **App buttons** (Settings → Apps): tick built-in buttons for Claude, ChatGPT,
+  Antigravity, Paint, Whiteboard, OneNote, Notepad, Terminal and more (all off until
+  you tick them), or add any program from the Start menu or a file, straight
+  from the **+** button on the toolbar or in Settings. Reorder
+  them, and give the bar **2 or 3 rows** (horizontal) or **columns** (vertical)
+  in the Toolbar tab.
+- **Always on top**, even after Show Desktop or Alt+Tab. Full-screen apps such
+  as videos and games can cover it (turn that off in Settings → General).
 - **Resize** the pad by dragging its corner, or tap the corner to shrink it to
   the smallest size.
-- **Dark theme** throughout. The pad and keyboard never take focus, so your
-  cursor stays where it was.
+- **Themes**: follows Windows light or dark mode, or pick Blue, Green,
+  Purple, Pink, Orange, Yellow, Silver or Black in Settings → Customise. The pad and keyboard never
+  take focus, so your cursor stays where it was.
 - **Auto-minimizes** when you attach a keyboard and expands again in tablet
   mode. It can start with Windows.
 
@@ -143,7 +168,7 @@ icon and choose **Exit**.
 - **Shortcuts:** tap Ctrl (it turns blue), then tap a key. For example, Ctrl
   then S saves.
 
-**Tray menu** (right-click the tray icon): open the handwriting pad, choose a
+**Tray menu** (right-click the tray icon): open Settings or the handwriting pad, choose a
 dock edge, add a space after each word, choose what Undo does outside the pad,
 minimize when a keyboard is attached, choose a dictation mode, start with
 Windows, set how long a pause types your handwriting (0.6–2 s), and reset
@@ -178,6 +203,32 @@ Setting names can differ slightly between Windows 11 versions.
 The version, icon and file details come from the `;@Ahk2Exe-` lines at the
 top of `PenBar.ahk`. `words.txt` (the word list for suggestions and swipe) and
 `dictate.ps1` (offline dictation) are bundled into the exe.
+
+## Tests
+
+Three suites, all in `tests\`:
+
+- **`run-tests.ahk`**: unit tests for the logic in `lib\` (tap rules,
+  settings, docking, the keyboard's layout and keys, word suggestions and
+  swipe, undo history, pad sizes, the update check).
+- **`e2e.ahk`**: runs the real PenBar in a sandbox (its own settings file, no
+  startup shortcut, no system-wide hooks) and goes through every toolbar
+  layout, button, pad mode, keyboard key, Settings control, tray menu item and
+  import / export / reset. The keys PenBar types are caught by a fake text
+  box, so it needs no mouse or keyboard and doesn't touch your own settings.
+- **`desktop.ahk`**: what only real input can show: typing into another app,
+  undo there, clicking a text field to open the pad, the Windows touch
+  keyboard and a live update check. Run it by hand on an unlocked desktop
+  with your own PenBar closed, and leave the mouse alone for half a minute.
+
+The first two run on every push (GitHub Actions), or locally:
+
+```powershell
+$ahk = "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey64.exe"
+& $ahk /ErrorStdOut tests\run-tests.ahk | Write-Output
+& $ahk /ErrorStdOut tests\e2e.ahk | Write-Output
+& $ahk /ErrorStdOut tests\desktop.ahk | Write-Output
+```
 
 ## Contributing
 

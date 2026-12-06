@@ -1,0 +1,38 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install AutoHotkey v2
+        run: choco install autohotkey -y --no-progress
+
+      - name: Check PenBar.ahk loads (syntax and includes)
+        shell: pwsh
+        run: |
+          $ahk = "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe"
+          $p = Start-Process $ahk -ArgumentList '/ErrorStdOut','/validate','PenBar.ahk' -NoNewWindow -Wait -PassThru
+          exit $p.ExitCode
+
+      - name: Unit tests
+        shell: pwsh
+        run: |
+          $ahk = "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe"
+          $p = Start-Process $ahk -ArgumentList '/ErrorStdOut','tests\run-tests.ahk' -NoNewWindow -Wait -PassThru -RedirectStandardOutput out.txt
+          Get-Content out.txt
+          exit $p.ExitCode
+
+      - name: End-to-end tests
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          $ahk = "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe"
+          $p = Start-Process $ahk -ArgumentList '/ErrorStdOut','tests\e2e.ahk' -NoNewWindow -Wait -PassThru -RedirectStandardOutput e2e.txt
+          Get-Content e2e.txt
+          exit $p.ExitCode

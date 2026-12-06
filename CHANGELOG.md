@@ -2,6 +2,52 @@
 
 Each release on GitHub uses its section below as the release notes.
 
+## 1.2.0
+
+PenBar 1.2.0 puts your apps on the toolbar and adds colour themes, and the
+toolbar and handwriting panel are easier to fit to how you work.
+
+### New
+
+- **App buttons**: open Claude, ChatGPT, Antigravity, Paint, OneNote, Notepad,
+  Terminal and more from the toolbar, or add any program. A **+ button** on
+  the toolbar adds one without opening Settings.
+- **2 or 3 rows** (horizontal bar) or **columns** (vertical bar).
+- **Themes** (Settings → Customise): Match Windows (the default, light or
+  dark as Windows is), Dark, Light, Blue, Green, Purple, Pink, Orange, Yellow,
+  Silver and Black. An app icon that would blend into the theme (a white logo
+  on a light theme) gets an outline.
+- **Minimize button** (off by default): just before the move handle, it
+  shrinks the toolbar back to its minimal view.
+- **Customise** tab: keyboard layout (QWERTY, AZERTY, QWERTZ, Dvorak,
+  Colemak), Shift symbols on the keys, how long to hold a key for accents,
+  ink colour and thickness.
+- **Export, import and reset** your settings.
+- **Tiny** button size.
+- **Stays on top** of other windows, even after Show Desktop or Alt+Tab.
+  Full-screen videos and games can still cover it (Settings → General).
+
+### Improved
+
+- The handwriting panel's Space, Backspace, Tab and Enter now sit along the
+  bottom, next to the resize corner, so the panel can be made much shorter.
+  You can write across the whole panel, around those buttons.
+- The pad's buttons (move, close…) match the toolbar's buttons: the same size,
+  and square when the bar is vertical.
+- The move handle is now at the end of the toolbar.
+- Settings → Toolbar is one table: tick each button for the toolbar and for
+  the minimal view. The dock and move buttons and the app buttons (as a group)
+  can be hidden, or added to the minimal view.
+- Closing the pad puts the toolbar back the way it was before the pad opened:
+  it only shrinks to the minimal view if it was minimal before.
+- On a vertical bar with 2 or 3 columns, the move handle is centred.
+- The pen can be hidden from the toolbar or from the minimal view (it comes
+  back if the minimal view would otherwise be empty). Settings always stays.
+- Settings are regrouped, with General first: the + button option is in
+  Toolbar, and full-screen apps and updates are in General. Resetting the bar
+  and pad positions is in the tray menu.
+- Double-tapping Shift now turns on Caps Lock (it took three taps).
+
 ## 1.1.0
 
 PenBar is now a full input toolbar: handwriting, a keyboard, and voice, with
