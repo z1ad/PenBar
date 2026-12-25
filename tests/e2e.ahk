@@ -328,6 +328,7 @@ E2ERun() {
     Section("add an app", TestAddApp)
     Section("settings window", TestSettingsWindow)
     Section("customise", TestCustomise)
+    Section("custom keys", TestCustomKeys)
     Section("export, import, reset", TestExportImport)
     Section("tray menu", TestTray)
     Section("staying on top", TestOnTop)
@@ -1618,6 +1619,93 @@ TestCustomise() {
     Check("full-screen apps setting", fsYield "|" IniGet("Bar", "hideBehindFullscreen"), "0|0")
     Toggle(CtrlByText(g, "Let full-screen apps (videos, games) cover PenBar"))
     CloseSettings(), HidePad()
+}
+
+; ---- keys and buttons of the user's own ----------------------------------------------------------------
+FormFields(g) {                                      ; the form's edits, drop-downs, checkboxes in order
+    f := {edits: [], ddls: [], boxes: [], combo: 0}
+    for c in g
+        switch c.Type {
+            case "Edit": f.edits.Push(c)
+            case "DDL": f.ddls.Push(c)
+            case "CheckBox": f.boxes.Push(c)
+            case "ComboBox": f.combo := c
+        }
+    return f
+}
+TestCustomKeys() {
+    ShowPad(), KbResetState(), EdReset()
+    ShowSettings(), Tap(CtrlByText(settingsGui, "Change what keys do..."))
+    Ok("My keys opens", keysGui)
+    Choose(DdlWith(keysGui, "Letters"), 2), Settle(150)
+    Tap(CtrlByText(keysGui, "€"))
+    Ok("tapping a key opens the form", actionGui)
+    f := FormFields(actionGui)
+    Check("with what it does now", f.edits[1].Value, "€")
+    f.edits[1].Value := "https://example.com/", f.edits[2].Value := "Site"
+    Tap(CtrlByText(actionGui, "Save"))
+    Ok("the grid shows it", !actionGui && CtrlByText(keysGui, "Site"))
+    Check("saved", IniGet("KeyMap", "sym_2_2"), "text|Site|https://example.com/")
+    KbTap("layer"), KbTap("act")
+    Check("the key types the address", ED.text, "https://example.com/")
+    Check("not one of PenBar's words to undo", hist.Length, 0)
+    Tap(CtrlByText(keysGui, "£"))
+    f := FormFields(actionGui), f.edits[1].Value := "ø"
+    Tap(CtrlByText(actionGui, "Save"))
+    EdReset(), KbTap("ø")
+    Check("another symbol", ED.text, "ø")
+    Tap(CtrlByText(keysGui, "¥"))
+    f := FormFields(actionGui)
+    Choose(f.ddls[1], 2)
+    Ok("a shortcut has its own fields", f.combo.Visible && !f.edits[1].Visible)
+    global e2eExpectDialog := "Pick a key"
+    Tap(CtrlByText(actionGui, "Save")), Settle(1500)
+    Check("a shortcut needs a key", e2eExpectDialog, "seen")
+    e2eExpectDialog := ""
+    f.boxes[1].Value := 1, f.combo.Text := "s"
+    Tap(CtrlByText(actionGui, "Save"))
+    Ok("named after its keys", CtrlByText(keysGui, "Ctrl+S"))
+    for k in kbKeys
+        if k.k = "act" && k.lab = "Ctrl+S"
+            KbPress(k)
+    Ok("the key presses the shortcut", Sent("^s"))
+    global kbKeyMap := LoadKeyMap()
+    Check("read back", kbKeyMap["sym"].Count, 3)
+    file := E2E_DIR "\keys.ini", ExportSettingsTo(file)
+    Check("exported", IniRead(file, "KeyMap", "sym_2_3", ""), "text||ø")
+    Tap(CtrlByText(keysGui, "Site"))
+    Tap(CtrlByText(actionGui, "Standard key"))
+    Ok("one key back to standard", CtrlByText(keysGui, "€") && IniGet("KeyMap", "sym_2_2") = "")
+    Tap(CtrlByText(keysGui, "Reset this screen"))
+    Ok("all back", CtrlByText(keysGui, "£") && CtrlByText(keysGui, "¥") && IniGet("KeyMap", "sym_2_3") = "")
+    Ok("Tab and Enter can't be changed", !CtrlByText(keysGui, "Tab").Enabled && !CtrlByText(keysGui, "Enter").Enabled)
+    Tap(CtrlByText(keysGui, "Done"))
+    KbResetState(), HidePad()
+    ; buttons
+    Tap(CtrlByText(settingsGui, "Add button..."))
+    f := FormFields(actionGui)
+    f.edits[1].Value := "Best regards,`nSam", f.edits[2].Value := "Sign off"
+    Tap(CtrlByText(actionGui, "Save"))
+    b := apps[-1]
+    Check("the button is added", b.name "|" b.on "|" IniGet("Apps", b.id), "Sign off|1|Sign off|text:letters|Best regards,\nSam")
+    SetBarState("full", false), EdReset()
+    TapBtn(barAppBtns[-1])
+    Check("it types its text", ED.text, "Best regards,`nSam")
+    Ok("on the toolbar without problems", BarLayoutProblems() = "")
+    settingsApps.Modify(AppIndex(b.id), "Select Focus"), Tap(CtrlByText(settingsGui, "Edit..."))
+    f := FormFields(actionGui)
+    Check("Edit shows it", f.edits[2].Value, "Sign off")
+    Choose(f.ddls[1], 2), Choose(f.ddls[2], 3)
+    f.boxes[1].Value := 1, f.boxes[2].Value := 1, f.combo.Text := "Esc", f.edits[2].Value := ""
+    Tap(CtrlByText(actionGui, "Save"))
+    Check("changed, and named after its keys", apps[AppIndex(b.id)].name "|" apps[AppIndex(b.id)].target, "Ctrl+Shift+Esc|keys:cut")
+    TapBtn(barAppBtns[-1])
+    Ok("it presses its keys", Sent("^+Esc"))
+    global apps := LoadApps()
+    Ok("read back", ButtonAction(apps[AppIndex(b.id)].target, apps[AppIndex(b.id)].args).value = "^+{Esc}")
+    settingsApps.Modify(AppIndex(b.id), "Select Focus"), Tap(CtrlByText(settingsGui, "Remove"))
+    Ok("removed", !AppIndex(b.id))
+    CloseSettings(), SetBarState("tiny", false)
 }
 
 ; ---- export / import / reset -------------------------------------------------------------------------

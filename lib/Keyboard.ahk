@@ -125,8 +125,9 @@ KbAddDigits(keys) {
 
 ; The keys squeezed into another shape: "split" leaves a gap in the middle for
 ; holding a tablet with both hands, "left" and "right" bring every key within
-; reach of one. The space bar of a split keyboard bridges the gap.
-KbShapeKeys(keys, kbW, shape, gap) {
+; reach of one. The space bar of a split keyboard bridges the gap. corner (the
+; resize button's cell) moves along.
+KbShapeKeys(keys, kbW, shape, gap, corner := 0) {
     if shape = "full"
         return keys
     f := shape = "split" ? 0.8 : 0.7
@@ -139,6 +140,8 @@ KbShapeKeys(keys, kbW, shape, gap) {
             l := true, r := false
         kk.l := l ? FromLeft(kk.l) : FromRight(kk.l), kk.r := r ? FromLeft(kk.r) : FromRight(kk.r)
     }
+    if corner && shape != "left"
+        corner.l := FromRight(corner.l), corner.r := FromRight(corner.r)
     return keys
 }
 

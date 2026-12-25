@@ -28,6 +28,7 @@
 #Include lib\Keyboard.ahk
 #Include lib\Theme.ahk
 #Include lib\Layout.ahk
+#Include lib\Actions.ahk
 
 ;@Ahk2Exe-SetName PenBar
 ;@Ahk2Exe-SetProductName PenBar
@@ -94,7 +95,11 @@ IC := Map("move", 0xE7C2, "up", 0xE70E, "down", 0xE70D, "left", 0xE76B, "right",
           "paste", 0xE77F, "back", 0xE750, "enter", 0xE751, "switch", 0xE8AB,
           "tasks", 0xE7C4, "keyboard", 0xE765, "dock", 0xE90D, "space", 0xE75D,
           "clear", 0xE74D, "close", 0xE894, "screenshot", 0xE722, "palm", 0xEDA4, "winkbd", 0xE8A9, "mic", 0xE720, "labels", 0xE8D2, "resize", 0xE740,
-          "settings", 0xE713, "apps", 0xE71D, "add", 0xE710, "minimize", 0xE921)
+          "settings", 0xE713, "apps", 0xE71D, "add", 0xE710, "minimize", 0xE921,
+          ; for buttons of the user's own (lib\Actions.ahk)
+          "save", 0xE74E, "cut", 0xE8C6, "selectall", 0xE8B3, "bold", 0xE8DD, "italic", 0xE8DB, "underline", 0xE8DC, "find", 0xE721,
+          "print", 0xE749, "delete", 0xE74D, "star", 0xE734, "globe", 0xE774, "mail", 0xE715, "textkey", 0xE8D2, "home", 0xE80F,
+          "folder", 0xE8B7, "calendar", 0xE787, "play", 0xE768, "volume", 0xE767, "zoomin", 0xE8A3, "zoomout", 0xE71F, "lock", 0xE72E)
 
 dictMode   := IniRead(iniFile, "Dictation", "mode", "windows")   ; "windows" (Win+H) or "offline" (instant, no overlay)
 DICT_FLAG  := A_Temp (PENBAR_TEST ? "\PenBar-test.listening" : "\PenBar.listening")
@@ -376,6 +381,14 @@ DrawnIcon(kind, bgHex, hL := BTN_H, wL := ICON_W) {
             Fill(qx, qy, qx + qs, qy + t, wb), Fill(qx, qy + qs - t, qx + qs, qy + qs, wb)
             Fill(qx, qy, qx + t, qy + qs, wb), Fill(qx + qs - t, qy, qx + qs, qy + qs, wb)
         }
+    } else if InStr(kind, "letters:") = 1 {          ; a button of the user's own without an icon
+        hf := DllCall("CreateFont", "int", -Round(Min(wL, hL) * 0.45 * k), "int", 0, "int", 0, "int", 0, "int", 600, "uint", 0, "uint", 0,
+            "uint", 0, "uint", 1, "uint", 0, "uint", 0, "uint", 5, "uint", 0, "str", "Segoe UI", "ptr")
+        of := DllCall("SelectObject", "ptr", dc, "ptr", hf, "ptr")
+        DllCall("SetBkMode", "ptr", dc, "int", 1), DllCall("SetTextColor", "ptr", dc, "uint", ThemeBGR(FG))
+        NumPut("int", 0, "int", 0, "int", w, "int", h, rc)
+        DllCall("DrawText", "ptr", dc, "str", SubStr(kind, 9), "int", -1, "ptr", rc, "uint", 0x825)     ; centred, no "&" underline
+        DllCall("SelectObject", "ptr", dc, "ptr", of), DllCall("DeleteObject", "ptr", hf)
     } else if kind = "resize" {                      ; the resize glyph, mirrored: arrows top-left to bottom-right
         tdc := DllCall("CreateCompatibleDC", "ptr", dc, "ptr")
         tbm := DllCall("CreateCompatibleBitmap", "ptr", dc, "int", w, "int", h, "ptr")
@@ -629,10 +642,12 @@ BuildBar() {
     for i, it in BAR_ITEMS
         btnById[it[1]] := extra[i]
     for a in barApps {
-        b := MakeButton(bar, "apps", barLabels ? a.app.name : "", "x0 y0", lw[a.app.id], AppFn(a.app), AppIcon(a.target))
+        act := ButtonAction(a.app.target, a.app.args)     ; a button of the user's own
+        icon := !act ? "apps" : IC.Has(act.icon) ? act.icon : "@letters:" SubStr(a.app.name, 1, 2)
+        b := MakeButton(bar, icon, barLabels ? a.app.name : "", "x0 y0", lw[a.app.id], AppFn(a.app), act ? 0 : AppIcon(a.target))
         if b.label
             b.label.Opt("+0x4000")
-        Tip(b, "Open " a.app.name), appBtns.Push(b), btnById[a.app.id] := b
+        Tip(b, act ? a.app.name " (" ActionHint(act) ")" : "Open " a.app.name), appBtns.Push(b), btnById[a.app.id] := b
     }
     addBtn := 0                                          ; +: pick an app without opening Settings
     if appAddBtn || InArray(tinyItems, "add") {
@@ -1718,6 +1733,9 @@ PlacePadResizer() {
     }
     if resizeBtn.h != h || !resizeBtn.HasProp("w") || resizeBtn.w != w
         resizeBtn.h := h, resizeBtn.w := w, SetDrawn(resizeBtn, resizeBtn.active ? ACTIVE : BTN)
+    resizeBtn.icon.GetPos(&ox, &oy, &ow, &oh)
+    if resizeBtn.icon.Visible && ox = x && oy = y && ow = w && oh = h
+        return
     resizeBtn.icon.Move(x, y, w, h)
     resizeBtn.icon.Visible := true
     ; above the keyboard picture, so the keyboard (WS_CLIPSIBLINGS) never paints over it
@@ -2068,7 +2086,8 @@ InKbArea(p) => p[1] >= kbRect.l && p[1] < kbRect.r && p[2] >= kbRect.t && p[2] <
 ; ---- PenBar keyboard -----------------------------------------------------------
 
 KB_ICONS := Map("dictate", "mic")                     ; a "dictate" key would get the bar's icon
-KB_LAYOUTS := KbLayers(kbLayoutName)                  ; the keys of each screen (lib\Keyboard.ahk)
+kbKeyMap := LoadKeyMap()                              ; the user's own keys (ui\Actions.ahk)
+KB_LAYOUTS := MyKbLayers()                            ; the keys of each screen (lib\Keyboard.ahk)
 
 ; Key: [kind, value, width, label, "dark"]. Kinds: char, back, tab, caps,
 ; enter, shift, page, ctrl, alt, win, fn, layer, emoji, space, send.
@@ -2096,7 +2115,7 @@ LayoutKeys() {
     kbLayoutKey := key
     kbKeys := []
     lay := KbKeyRects(KbShownRows(KB_LAYOUTS[kbLayer], kbLayer, kbNumberRow), kbW, kbH, KbGap(A_ScreenDPI), KbOnTop() ? 0 : Round(ICON_W * A_ScreenDPI / 96))
-    kbKeys := KbShapeKeys(lay.keys, kbW, kbShape, KbGap(A_ScreenDPI))
+    kbKeys := KbShapeKeys(lay.keys, kbW, kbShape, KbGap(A_ScreenDPI), lay.corner)
     if kbLayer = "abc" && !kbNumberRow
         KbAddDigits(kbKeys)
     ; the resize button sits in the bottom row's corner cell, as wide as the move button
@@ -2221,7 +2240,7 @@ KbBase() {
     of := DllCall("SelectObject", "ptr", dc, "ptr", font, "ptr")
     rad := Round(8 * A_ScreenDPI / 96)
     for k in kbKeys
-        DrawKbKey(dc, k, KbKeyOn(k) ? ThemeBGR(ACTIVE) : ThemeBGR((k.k = "char" || k.k = "send") && !k.dark ? KEY_BG : KEY_DARK), rc, rad)
+        DrawKbKey(dc, k, KbKeyOn(k) ? ThemeBGR(ACTIVE) : ThemeBGR((k.k = "char" || k.k = "send" || k.k = "act") && !k.dark ? KEY_BG : KEY_DARK), rc, rad)
     DllCall("SelectObject", "ptr", dc, "ptr", of), DllCall("DeleteObject", "ptr", font)
     DllCall("SelectObject", "ptr", dc, "ptr", ob), DllCall("DeleteDC", "ptr", dc)
     return kbCache[key] := hbm
@@ -2245,6 +2264,7 @@ RenderKeyboard() {
     if !kbPic || !kbBmp || padMode = "write"
         return
     LayoutKeys()
+    PlacePadResizer()                                    ; its cell can differ between screens
     base := KbBase()
     src := DllCall("CreateCompatibleDC", "ptr", 0, "ptr")
     os := DllCall("SelectObject", "ptr", src, "ptr", base, "ptr")
@@ -2567,6 +2587,9 @@ KbPress(key) {
                 return
             }
             KbTypeChar(KbKeyChar(key, KbSt()))
+        case "act":                                   ; a key of the user's own
+            RunAction(key.v)
+            KbShiftUsed()
         case "send":                                  ; F keys, arrows, Home / End...
             SendWithMods(key.v, shifted)
             HideAlts()
@@ -3367,6 +3390,8 @@ PresetResolve(p, refresh := false) {
 AppFn(app) => (*) => LaunchApp(app)
 
 LaunchApp(app) {
+    if !app.preset && (act := ButtonAction(app.target, app.args))
+        return RunAction(act)
     r := AppLaunchInfo(app)
     ok := r && RunApp(r)
     if !ok && app.preset {                           ; moved or reinstalled: look for it again
@@ -3546,14 +3571,16 @@ ShowSettings() {
     ; ---- Apps
     tabs.UseTab(3)
     g.AddText("Section x30 y50 w420", "Tick the apps to show on the toolbar, then tap one there to open it. "
-        . "Add your own programs with Add app. Apps that aren't on this PC are left off the toolbar.")
-    global settingsApps := g.AddListView("xs y+8 w420 h390 Checked -Multi NoSortHdr", ["App", "Status"])
+        . "Add app adds a program. Add button makes one that types text, presses a shortcut or opens a website.")
+    global settingsApps := g.AddListView("xs y+8 w430 h345 Checked -Multi NoSortHdr", ["App", "Status"])
     settingsApps.OnEvent("ItemCheck", AppsCheck)
     AppsFill()
-    g.AddButton("xs y+10 w100", "Add app...").OnEvent("Click", (*) => ShowAddApp())
-    g.AddButton("x+6 yp w80", "Remove").OnEvent("Click", (*) => AppsRemove())
-    g.AddButton("x+6 yp w90", "Move up").OnEvent("Click", (*) => AppsMove(-1))
-    g.AddButton("x+6 yp w90", "Move down").OnEvent("Click", (*) => AppsMove(1))
+    g.AddButton("xs y+8 w139", "Add app...").OnEvent("Click", (*) => ShowAddApp())
+    g.AddButton("x+6 yp w139", "Add button...").OnEvent("Click", (*) => EditButton())
+    g.AddButton("x+6 yp w140", "Edit...").OnEvent("Click", (*) => AppsEdit())
+    g.AddButton("xs y+6 w139", "Move up").OnEvent("Click", (*) => AppsMove(-1))
+    g.AddButton("x+6 yp w139", "Move down").OnEvent("Click", (*) => AppsMove(1))
+    g.AddButton("x+6 yp w140", "Remove").OnEvent("Click", (*) => AppsRemove())
 
     ; ---- Pad
     tabs.UseTab(4)
@@ -3580,6 +3607,7 @@ ShowSettings() {
     g.AddText("Section x30 y54 w150", "Letters:")
     global settingsLayout := AddChoice(g, "x+8 yp-4 w240", KB_LAYOUT_LIST, kbLayoutName, PickKbLayout)
     g.AddButton("xs+158 y+6 w240 h28", "Edit my own letters...").OnEvent("Click", (*) => ShowLetterRows())
+    g.AddButton("xs+158 y+6 w240 h28", "Change what keys do...").OnEvent("Click", (*) => ShowMyKeys())
     g.AddText("xs y+14 w150", "Shape:")
     AddChoice(g, "x+8 yp-4 w240", KB_SHAPES, kbShape, SetKbShape)
     g.AddCheckbox("xs y+14 Checked" kbNumberRow, "Show the number row (without it, hold a top letter for its digit)").OnEvent("Click", (c, *) => SetNumberRow(c.Value))
@@ -3664,7 +3692,7 @@ PadExtraFn(id) => (c, *) => SetPadExtra(id, c.Value)
 ; Rebuilt each time it opens, so it always matches the tray menu.
 CloseSettings() {
     global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace, settingsLayout
-    CloseAddApp(), CloseArrange(), CloseLetterRows()
+    CloseAddApp(), CloseArrange(), CloseLetterRows(), CloseMyKeys(), CloseActionForm()
     if settingsGui
         settingsGui.Destroy()
     settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0, settingsLayout := 0
@@ -3809,7 +3837,8 @@ AppsFill(sel := 0) {
         return
     lv.Opt("-Redraw"), lv.Delete()
     for i, a in apps {
-        st := a.preset ? (PresetResolve(a.preset) ? "Built in" : "Built in, not found on this PC") : "Your app"
+        st := a.preset ? (PresetResolve(a.preset) ? "Built in" : "Built in, not found on this PC")
+            : (act := ButtonAction(a.target, a.args)) ? ActionHint(act) : "Your app"
         lv.Add((a.on ? "Check" : "") (i = sel ? " Select Focus Vis" : ""), a.name, st)
     }
     lv.ModifyCol(1, 190), lv.ModifyCol(2, 200)
@@ -3925,6 +3954,13 @@ CloseArrange() {
     arrangeGui := 0
 }
 
+AppsEdit() {
+    row := AppsSelected()
+    if row && ButtonAction(apps[row].target, apps[row].args)
+        return EditButton(row)
+    MsgBox("Pick a button you made with Add button. For an app, remove it and add it again.", "PenBar", "Iconi Owner" settingsGui.Hwnd)
+}
+
 AppsRemove() {
     row := AppsSelected()
     if !row
@@ -3939,13 +3975,13 @@ AppsRemove() {
     AppsFill(Min(row, apps.Length))
 }
 
-AddCustomApp(name, target) {
+AddCustomApp(name, target, args := "") {
     n := 1
     while IniRead(iniFile, "Apps", "custom" n, "") != "" || AppIndex("custom" n)
         n++
     id := "custom" n
-    IniWrite(AppEntryString(name, target), iniFile, "Apps", id)
-    apps.Push({id: id, name: name, target: target, args: "", preset: 0, on: true})
+    IniWrite(AppEntryString(name, target, args), iniFile, "Apps", id)
+    apps.Push({id: id, name: name, target: target, args: args, preset: 0, on: true})
     SaveApps()
     BuildBar()
     AppsFill(apps.Length)
@@ -4031,8 +4067,7 @@ CloseAddApp() {
 SetKbLayout(name) {
     global kbLayoutName := KbLayoutId(name)
     IniWrite(kbLayoutName, iniFile, "Keyboard", "layout")
-    KB_LAYOUTS["abc"] := KbAbcRows(kbLayoutName)
-    RedrawKeyboard()
+    ReloadKeys()
 }
 
 SetKbShape(shape) {
@@ -4475,3 +4510,5 @@ SaveAll(*) {
         }
     }
 }
+
+#Include ui\Actions.ahk

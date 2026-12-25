@@ -58,7 +58,7 @@ ParseLetterRows(text) {
 ; Sections of PenBar.ini that hold settings. Export, import and "Reset to
 ; defaults" cover these, except the keys below: where the bar and pad sit and
 ; how big the pad is belong to one screen, not to every device.
-SETTINGS_SECTIONS := ["Bar", "Pad", "Keyboard", "Apps", "Undo", "Dictation", "General"]
+SETTINGS_SECTIONS := ["Bar", "Pad", "Keyboard", "KeyMap", "Apps", "Undo", "Dictation", "General"]
 DEVICE_KEYS := ["Bar|x", "Bar|y", "Bar|monitor", "Bar|dockX", "Bar|dockY", "Pad|x", "Pad|y", "Pad|w", "Pad|h", "Pad|square",
     "General|lastUpdateCheck", "General|openSettings"]
 

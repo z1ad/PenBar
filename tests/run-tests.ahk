@@ -18,6 +18,7 @@
 #Include ..\lib\Keyboard.ahk
 #Include ..\lib\Theme.ahk
 #Include ..\lib\Layout.ahk
+#Include ..\lib\Actions.ahk
 
 passed := 0, failed := 0, out := ""
 ; a script error must fail the run, not hang it on an error dialog
@@ -498,6 +499,36 @@ ps := Map("x", [4, 4, 30], "y", [37, 4, 30], "set", [77, 4, 30], "grip", [110, 4
 ControlsFirst(ps, ["set", "grip"], false, 40, 4, 10)
 Check("controls first: move outermost, then the buttons", ps["grip"][1] "," ps["set"][1] "," ps["x"][1] "," ps["y"][1], "4,37,77,110")
 
+; ---- keys and buttons of the user's own (lib\Actions.ahk) -----------------------------------------
+for v in ["plain", " both ends ", "two`nlines", "C:\new\s", "a|b", '"quoted"', "\n"]
+    Check("kept in the settings file: " EncodeValue(v), DecodeValue(EncodeValue(v)), v)
+Check("one line in the file", InStr(EncodeValue("a`r`nb"), "`n"), 0)
+sk := {ctrl: 1, shift: 1, alt: 0, win: 0, key: "S"}
+Check("a shortcut", ShortcutKeys(sk), "^+{s}")
+Check("its name", ShortcutName("^+{s}"), "Ctrl+Shift+S")
+Check("read back", (o := ParseShortcut("#!{F5}"), o.win o.alt o.ctrl o.key), "110F5")
+Check("a brace is a key too", ShortcutName(ShortcutKeys({ctrl: 1, shift: 0, alt: 0, win: 0, key: "}"})), "Ctrl+}")
+Check("not a key", ShortcutKeys({ctrl: 1, shift: 0, alt: 0, win: 0, key: "hello"}), "")
+Check("an unreadable shortcut", ParseShortcut("^s and more").key, "")
+Check("website: https added", WebAddress("example.com/a?b=1"), "https://example.com/a?b=1")
+Check("website: as typed", WebAddress("http://example.com"), "http://example.com")
+Check("website: with a port", WebAddress("localhost:8080"), "https://localhost:8080")
+for v in ["", "file:///c:/x.exe", "C:\x.exe", "javascript:alert(1)", 'example.com" /x', "notepad"]
+    Check("not a website: " v, WebAddress(v), "")
+Check("name from a website", ActionName({kind: "web", value: "https://www.example.com/page"}), "example.com")
+Check("name from a long text", ActionName({kind: "text", value: "Best regards, Sam"}), "Best regard…")
+ke := ParseKeyEntry(KeyEntryString({kind: "text", label: "a|b", value: "x|y`nz"}))
+Check("a key entry read back", ke.label "," ke.value, "a/b,x|y`nz")
+Check("a broken key entry is ignored", (ParseKeyEntry("text|a") ? 1 : 0) (ParseKeyEntry("evil|a|b") ? 1 : 0) (ParseKeyEntry("keys|a|") ? 1 : 0), "000")
+km := ApplyKeyMap(KbLayers("qwerty")["sym"], Map("1_2", {kind: "text", label: "", value: "É"}, "2_2", {kind: "web", label: "", value: "https://example.com"}, "1_1", {kind: "text", label: "", value: "x"}, "2_1", {kind: "text", label: "", value: "y"}))
+Check("a changed key: one character", km[1][2][1] km[1][2][2], "charé")
+Check("a changed key: an action", km[2][2][1] km[2][2][4], "actexample.com")
+Check("Esc can change, Tab can't", km[1][1][2] km[2][1][1], "xtab")
+Check("the letters' keys belong to a layout", KeyMapScreen("abc", "azerty") KeyMapScreen("sym", "azerty"), "abc_azertysym")
+Check("a button of your own", (b := ButtonAction("keys:save", "^{s}"), b.kind b.icon b.value), "keyssave^{s}")
+Check("an app isn't one", ButtonAction("shell:AppsFolder\x", ""), 0)
+Check("your keys are a shared setting", IsSharedSetting("KeyMap", "abc_qwerty_1_2"), true)
+
 ; ---- keyboard (lib\Keyboard.ahk) ---------------------------------------------------------------
 for layer, rows in KbLayers("qwerty") {
     Check(layer " has 5 rows", rows.Length, 5)
@@ -531,7 +562,9 @@ Check("the key under a letter's centre", hit.v, "q")
 Check("no key in a gap", KbKeyAt(kr.keys, [1, 1]), 0)
 
 for shape in ["split", "left", "right"] {
-    ks := KbShapeKeys(KbKeyRects(KbAbcRows("qwerty"), 1400, 500, 4, 100).keys, 1400, shape, 4), bad := ""
+    kr2 := KbKeyRects(KbAbcRows("qwerty"), 1400, 500, 4, 100), bad := ""
+    ks := KbShapeKeys(kr2.keys, 1400, shape, 4, kr2.corner)
+    Check(shape " keyboard: the corner stays free", KbKeyAt(ks, [kr2.corner.l + 1, kr2.corner.t + 5]), 0)
     for ki, a in ks {
         if a.l < 0 || a.r > 1400 || a.r <= a.l
             bad .= a.lab " "
