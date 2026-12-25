@@ -905,6 +905,11 @@ TestSwipeAccents() {
         AltPick(1)
         Check("picking another word replaces it", ED.text, alt " ")
     }
+    KbTap(".")
+    Check("punctuation sticks to a swiped word", SubStr(ED.text, -2), ". ")
+    Ok("without the space before it", !InStr(ED.text, " ."))
+    EdReset(), KbType("hi ."), KbResetState()
+    Check("but a space you typed stays", ED.text, "hi .")
     EdReset(), KbResetState()
     KbTap("shift")
     KbOnDown(pts[1])
@@ -917,7 +922,7 @@ TestSwipeAccents() {
     e := KbFind("e")
     KbOnDown(KeyPt(e))
     Sleep(kbHoldMs + 250)
-    Ok("holding e shows its accents", kbPopup && kbPopup.keys.Length = 8)
+    Ok("holding e shows its accents", kbPopup && kbPopup.keys.Length = 9)
     p3 := kbPopup.keys[3]
     KbOnMove([kbOrigin[1] + (p3.l + p3.r) // 2, kbOrigin[2] + (p3.t + p3.b) // 2])
     Check("sliding picks one", kbPopup.sel, 3)

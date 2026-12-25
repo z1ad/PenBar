@@ -496,7 +496,20 @@ Check("hints off", KbKeyHint(k2, st(), 0), "")
 Check("no hint on a letter", KbKeyHint(kq, st(), 1), "")
 Check("Shift+2 types @", KbKeyChar(k2, st(, 1)), "@")
 Check("Caps types capitals", KbKeyChar(kq, st(, 0, 1)), "Q")
-Check("accents for e: the letter first", J(KbAltChars("e", false)), "e,è,é,ê,ë,ē,ė,ę")
+Check("accents for e: the letter first", J(KbAltChars("e", false)), "e,è,é,ê,ë,ē,ė,ę,ě")
+missing := ""
+for pair in [["Polish", "ąćęłńóśźż"], ["Czech", "áčďéěíňóřšťúůýž"], ["Slovak", "äľĺŕô"], ["Turkish", "çğıöşü"], ["Hungarian", "áéíóöőúüű"],
+             ["Romanian", "ăâîșț"], ["Lithuanian", "ąčęėįšųūž"], ["Latvian", "āčēģīķļņšūž"], ["Croatian", "čćđšž"], ["Icelandic", "áðéíóúýþæö"]]
+    loop parse pair[2] {
+        found := false
+        for base in KB_ALTS
+            found := found || InStr(KB_ALTS[base], A_LoopField, true)
+        if !found
+            missing .= pair[1] ":" A_LoopField " "
+    }
+Check("every accented letter of these languages can be typed", missing, "")
+Check("Turkish capital dotted I", InArray(KbAltChars("i", true), "İ"), true)
+Check("no accent strip repeats the letter", KbAltChars("i", true).Length, 8)
 Check("accents in capitals", KbAltChars("e", true)[3], "É")
 Check("symbols are not upper-cased", KbAltChars("4", true)[1], "4")
 Check("no accents for q", KbAltChars("q", false).Length, 0)
@@ -520,6 +533,8 @@ Check("no modifiers", KbModPrefix(Map("ctrl", 0, "alt", 0, "win", 0)), "")
 Check("a letter continues the word", KbWordAfter("hel", "l"), "hell")
 Check("an accent continues the word", KbWordAfter("caf", "é"), "café")
 Check("an apostrophe continues the word", KbWordAfter("don", "'"), "don'")
+Check("so do letters beyond Western Europe", KbWordAfter("kup", "ą") KbWordAfter("a", "ș"), "kupąaș")
+Check("a multiplication sign does not", KbWordAfter("a", "×"), "")
 Check("a digit ends the word", KbWordAfter("abc", "1"), "")
 
 summary := passed " passed, " failed " failed"

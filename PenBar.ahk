@@ -2383,6 +2383,12 @@ KbTypeChar(c) {
     global kbWord, kbShift
     if KbModsActive()
         return SendWithMods("{" c "}")
+    if HistValid() && PunctAttaches(c, hist, autoSpace) && !hist[-1].HasProp("typed") {
+        InsertText(c)                                 ; after a swiped, picked or handwritten word: "hello. "
+        kbWord := ""
+        KbShiftUsed(), HideAlts()
+        return
+    }
     TypeChar(c)
     kbWord := KbWordAfter(kbWord, c)
     KbShiftUsed()

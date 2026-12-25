@@ -58,8 +58,8 @@ KB_HINT := Map("``", "~", "1", "!", "2", "@", "3", "#", "4", "$", "5", "%", "6",
 ; Hold a key for these alternatives (the Shift symbol first, then international
 ; letters and extra punctuation).
 KB_ALTS := Map("``", "~", "1", "!¹½", "2", "@²", "3", "#³", "4", "$€£", "5", "%", "6", "^", "7", "&", "8", "*", "9", "(", "0", ")°",
-    "+", "=±", ",", "<'", ".", ">…", "/", "?", "\", "|", ";", ":'", "a", "àáâäãåāæ", "c", "çćč", "e", "èéêëēėę", "i", "ìíîïīį", "n", "ñń", "o", "òóôöõøōœ",
-    "s", "ßśš", "u", "ùúûüū", "y", "ýÿ", "z", "žźż", "l", "ł", "g", "ğ", "d", "ð",
+    "+", "=±", ",", "<'", ".", ">…", "/", "?", "\", "|", ";", ":'", "a", "àáâäãåāæąă", "c", "çćčċ", "e", "èéêëēėęě", "i", "ìíîïīįı", "n", "ñńňņ", "o", "òóôöõøōœő",
+    "s", "ßśšşș", "u", "ùúûüūůűų", "y", "ýÿ", "z", "žźż", "l", "łľĺļ", "g", "ğģġ", "d", "ðďđ", "r", "řŕ", "t", "ťțţþ", "k", "ķ", "h", "ħ",
     "-", "_–—", "?", "¿", "!", "¡", "$", "€£¥¢", "'", "‘’", '"', "“”«»")
 
 ; Key rectangles for a screen of rows, in a kbW x kbH keyboard (pixels).
@@ -154,7 +154,7 @@ KbAltChars(v, upper) {
     up := upper && v ~= "^[a-z]$"
     chars := [up ? StrUpper(v) : v]
     loop parse KB_ALTS[StrLower(v)]
-        chars.Push(up ? StrUpper(A_LoopField) : A_LoopField)
+        chars.Push(!up ? A_LoopField : A_LoopField = "ı" ? "İ" : StrUpper(A_LoopField))   ; Turkish: I is the capital of ı
     return chars
 }
 
@@ -194,4 +194,4 @@ KbShiftTap(shift, caps, lastTap, now) {
 KbModPrefix(mods) => (mods["ctrl"] ? "^" : "") (mods["alt"] ? "!" : "") (mods["win"] ? "#" : "")
 
 ; A character typed on the keyboard continues the word being typed, or ends it.
-KbWordAfter(word, c) => c ~= "^[A-Za-zÀ-ÿ'’]$" ? word c : ""
+KbWordAfter(word, c) => c ~= "^[A-Za-zÀ-ÖØ-öø-žȘșȚț'’]$" ? word c : ""
