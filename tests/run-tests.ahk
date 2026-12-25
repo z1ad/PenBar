@@ -527,6 +527,9 @@ Check("taller keys", PadKbHeight(500, 1000, false, 96, 1.5), 270)
 Check("tab of a bar tucked into the right edge", J(TabRect("right", {l: 1870, t: 300, r: 1920, b: 700}, 12, 90)), "1908,455,12,90")
 Check("and into the bottom", J(TabRect("bottom", {l: 500, t: 990, r: 1500, b: 1040}, 12, 90)), "955,1028,90,12")
 
+Check("shortcut for every app", HotkeyFor("^!{p}") " " HotkeyFor("{F9}") " " HotkeyFor("+{F2}") " " HotkeyFor("#{Space}"), "$^!p $F9 $+F2 $#Space")
+Check("a key alone, or with Shift, stays on the keyboard", HotkeyFor("{p}") HotkeyFor("+{p}") HotkeyFor("{Enter}") HotkeyFor(""), "")
+
 ; ---- keys and buttons of the user's own (lib\Actions.ahk) -----------------------------------------
 for v in ["plain", " both ends ", "two`nlines", "C:\new\s", "a|b", '"quoted"', "\n"]
     Check("kept in the settings file: " EncodeValue(v), DecodeValue(EncodeValue(v)), v)

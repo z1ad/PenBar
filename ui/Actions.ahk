@@ -161,7 +161,9 @@ SaveButton(i, a, label, icon) {
 
 ; ---- the form for both -----------------------------------------------------------------
 ; o: {title, name (what the name field is called), label, action, save(action,
-; label, icon), reset() or 0, icon (only for a button)}
+; label, icon), reset() or 0, icon (only for a button), and for a shortcut on
+; its own: kinds (what it may be), check(action) (its problem or ""), resetText;
+; name "" leaves the name out}
 ShowActionForm(o) {
     global actionGui
     CloseActionForm()
@@ -169,8 +171,9 @@ ShowActionForm(o) {
     d := Gui("+AlwaysOnTop -MinimizeBox" (owner ? " +Owner" owner.Hwnd : ""), o.title)
     d.SetFont("s10", "Segoe UI")
     d.MarginX := 14, d.MarginY := 12
+    kinds := o.HasProp("kinds") ? o.kinds : ACTION_KINDS
     d.AddText("Section w130", "What it does:")
-    kind := AddChoice(d, "x+6 yp-4 w230", ACTION_KINDS, o.action.kind, (v) => ShowFor(v))
+    kind := AddChoice(d, "x+6 yp-4 w230", kinds, o.action.kind, (v) => ShowFor(v))
     lbl := d.AddText("xs y+12 w366", "")
     val := d.AddEdit("xs y+4 w366 r3", o.action.kind = "keys" ? "" : o.action.value)
     val.GetPos(, &y)
@@ -179,19 +182,23 @@ ShowActionForm(o) {
         mods.Push(d.AddCheckbox((A_Index = 1 ? "xs y" (y + 4) : "x+12 yp") " Checked" sc.%m[1]%, m[2]))
     key := d.AddComboBox("x+12 yp-4 w130", SHORTCUT_KEYS)
     key.Text := sc.key
-    d.AddText("xs y" (y + 74) " w130", o.name)
-    nm := d.AddEdit("x+6 yp-3 w230", o.label)
+    nm := 0
+    if o.name != "" {
+        d.AddText("xs y" (y + 74) " w130", o.name)
+        nm := d.AddEdit("x+6 yp-3 w230", o.label)
+    }
     icon := 0
     if o.HasProp("icon") {
         d.AddText("xs y+12 w130", "Icon:")
         icon := {v: o.icon}
         AddChoice(d, "x+6 yp-4 w230", ACTION_ICONS, o.icon, (v) => icon.v := v)
     }
-    d.AddText("xs y+6 w366 cGray", "Leave the name empty to use what it does.")
+    if nm
+        d.AddText("xs y+6 w366 cGray", "Leave the name empty to use what it does.")
     d.AddButton("xs y+12 w110 h34 Default", "Save").OnEvent("Click", Save)
     d.AddButton("x+8 yp w110 h34", "Cancel").OnEvent("Click", (*) => CloseActionForm())
     if o.reset
-        d.AddButton("x+8 yp w130 h34", "Standard key").OnEvent("Click", (*) => (CloseActionForm(), o.reset.Call()))
+        d.AddButton("x+8 yp w130 h34", o.HasProp("resetText") ? o.resetText : "Standard key").OnEvent("Click", (*) => (CloseActionForm(), o.reset.Call()))
     d.OnEvent("Close", (*) => CloseActionForm()), d.OnEvent("Escape", (*) => CloseActionForm())
     actionGui := d
     ShowFor(o.action.kind)
@@ -204,17 +211,20 @@ ShowActionForm(o) {
             c.Visible := k = "keys"
     }
     Save(*) {
-        k := ACTION_KINDS[kind.Value][1]
+        k := kinds[kind.Value][1]
         v := k = "keys" ? ShortcutKeys({ctrl: mods[1].Value, shift: mods[2].Value, alt: mods[3].Value, win: mods[4].Value, key: key.Text})
            : k = "web" ? Trim(val.Value, " `t`r`n") : val.Value
         a := {kind: k, value: v}
-        if (p := ActionProblem(a)) != "" {
+        p := ActionProblem(a)
+        if p = "" && o.HasProp("check")
+            p := o.check.Call(a)
+        if p != "" {
             d.Opt("+OwnDialogs")
             return MsgBox(p, o.title, "Iconi")
         }
         if k = "web"
             a.value := WebAddress(v)
-        label := Trim(nm.Value), ic := icon ? icon.v : ""
+        label := nm ? Trim(nm.Value) : "", ic := icon ? icon.v : ""
         CloseActionForm()
         o.save.Call(a, label, ic)
     }

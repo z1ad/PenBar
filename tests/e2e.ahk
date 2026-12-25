@@ -330,6 +330,7 @@ E2ERun() {
     Section("customise", TestCustomise)
     Section("look and idle", TestLook)
     Section("custom keys", TestCustomKeys)
+    Section("shortcut for the pad (settings)", TestPadHotkey)
     Section("export, import, reset", TestExportImport)
     Section("tray menu", TestTray)
     Section("staying on top", TestOnTop)
@@ -1718,6 +1719,30 @@ FormFields(g) {                                      ; the form's edits, drop-do
         }
     return f
 }
+TestPadHotkey() {
+    global e2eExpectDialog
+    ShowSettings(), HidePad()
+    Tap(settingsHotkey)
+    f := FormFields(actionGui)
+    f.combo.Text := "p"
+    e2eExpectDialog := "Add Ctrl, Alt or Win"
+    Tap(CtrlByText(actionGui, "Save"))
+    Check("a key alone is refused", e2eExpectDialog, "seen")
+    e2eExpectDialog := "", f.boxes[1].Value := 1, f.boxes[3].Value := 1
+    Tap(CtrlByText(actionGui, "Save"))
+    Check("shortcut saved", IniGet("General", "hotkey") "|" settingsHotkey.Text "|" JoinList(hotkeysOn), "^!{p}|Ctrl+Alt+P|$^!p")
+    Choose(DdlWith(settingsGui, "Double click"), 3)
+    Check("and the pen's button", IniGet("General", "penButton") "|" JoinList(hotkeysOn), "#F19|$^!p,$#F19")
+    HotkeyPad()
+    Ok("it opens the pad", padVisible)
+    HotkeyPad()
+    Ok("and closes it", !padVisible)
+    Tap(settingsHotkey), Tap(CtrlByText(actionGui, "No shortcut"))
+    SetPenButton("off")
+    Check("both off", padHotkey "|" hotkeysOn.Length "|" settingsHotkey.Text, "|0|None")
+    CloseSettings()
+}
+
 TestCustomKeys() {
     ShowPad(), KbResetState(), EdReset()
     ShowSettings(), Tap(CtrlByText(settingsGui, "Change what keys do..."))

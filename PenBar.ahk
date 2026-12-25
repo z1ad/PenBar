@@ -121,6 +121,10 @@ barAutoHide := IniInt("Bar", "autoHide", 0)            ; a docked bar tucks itse
 barMinBtn  := IniInt("Bar", "minimizeButton", 0)        ; a minimize button at the end of the toolbar
 tinyItems  := StrSplit(IniRead(iniFile, "Bar", "minimalButtons", "mic"), ",", " ") ; shown next to the one icon
 padStyle   := IniRead(iniFile, "Pad", "style", "combined")   ; "combined" (one pad) or "separate" (switch)
+padHotkey  := IniRead(iniFile, "General", "hotkey", "")       ; opens and closes the pad from any app (ui\Hotkeys.ahk)
+penButton  := IniRead(iniFile, "General", "penButton", "off")
+if !IsListed(PEN_BUTTONS, penButton)
+    penButton := "off"
 updCheck   := IniInt("General", "checkForUpdates", 1)
 updLast    := IniRead(iniFile, "General", "lastUpdateCheck", "")
 updLatest  := ""                         ; newer version found on GitHub, if any
@@ -3552,7 +3556,7 @@ CoveredByFullscreen(h, fg) {
 ; Every change applies at once and is saved; the tray menu has the same toggles.
 ; ============================================================================
 
-settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0, arrangeGui := 0, lettersGui := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0
+settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0, arrangeGui := 0, lettersGui := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0, settingsHotkey := 0
 
 ShowSettings() {
     global settingsGui, settingsStatus, settingsDl
@@ -3679,6 +3683,12 @@ ShowSettings() {
     g.AddCheckbox("Section x30 y50 Checked" startup, "Start PenBar with Windows").OnEvent("Click", (c, *) => (c.Value != startup && ToggleStartup()))
     fs := g.AddCheckbox("xs y+8 w420 Checked" fsYield, "Let full-screen apps (videos, games) cover PenBar")
     fs.OnEvent("Click", (c, *) => SetFsYield(c.Value))
+    g.AddText("xs y+22 w210", "Shortcut that opens the pad:")
+    global settingsHotkey := g.AddButton("x+8 yp-5 w200 h28", padHotkey = "" ? "None" : ShortcutName(padHotkey))
+    settingsHotkey.OnEvent("Click", (*) => EditPadHotkey())
+    g.AddText("xs y+12 w210", "Pen's top button opens the pad:")
+    AddChoice(g, "x+8 yp-4 w200", PEN_BUTTONS, penButton, SetPenButton)
+    g.AddText("xs y+4 w420 cGray", "(For Bluetooth pens whose button can open apps in Windows' pen settings.)")
     g.AddText("xs y+22", "Updates:")
     g.AddCheckbox("xs y+8 Checked" updCheck, "Check for updates automatically (once a day)").OnEvent("Click", (c, *) => SetUpdateCheck(c.Value))
     g.AddButton("xs y+14 w150", "Check now").OnEvent("Click", (*) => CheckForUpdate(false))
@@ -3730,11 +3740,11 @@ PadExtraFn(id) => (c, *) => SetPadExtra(id, c.Value)
 
 ; Rebuilt each time it opens, so it always matches the tray menu.
 CloseSettings() {
-    global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace, settingsLayout, settingsTheme, settingsInk
+    global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace, settingsLayout, settingsTheme, settingsInk, settingsHotkey
     CloseAddApp(), CloseArrange(), CloseLetterRows(), CloseMyKeys(), CloseActionForm()
     if settingsGui
         settingsGui.Destroy()
-    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0
+    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0, settingsHotkey := 0
 }
 
 ; The bar's buttons, each with a box for the toolbar and one for the minimal
@@ -4617,4 +4627,5 @@ SaveAll(*) {
 }
 
 #Include ui\Actions.ahk
+#Include ui\Hotkeys.ahk
 #Include ui\Idle.ahk

@@ -76,6 +76,19 @@ ShortcutName(s) {
         . (StrLen(o.key) = 1 ? StrUpper(o.key) : StrReplace(o.key, "_", " "))
 }
 
+; The name AutoHotkey's Hotkey() wants for a shortcut that works in every app,
+; or "" when it can't be one: a bare letter or Enter would be taken away from
+; the keyboard, so it needs Ctrl, Alt or Win unless it is an F key.
+HotkeyFor(s) {
+    o := ParseShortcut(s)
+    if o.key = "" || !(o.ctrl || o.alt || o.win || o.key ~= "i)^F\d+$")
+        return ""
+    return "$" (o.ctrl ? "^" : "") (o.shift ? "+" : "") (o.alt ? "!" : "") (o.win ? "#" : "") o.key
+}
+
+; The button at the end of a Bluetooth pen: Windows turns it into these keys.
+PEN_BUTTONS := [["off", "Not used"], ["#F20", "One click"], ["#F19", "Double click"], ["#F18", "Press and hold"]]
+
 ; ---- actions -----------------------------------------------------------------------
 ; A website as typed: https:// added, and nothing that isn't a web address.
 WebAddress(s) {
