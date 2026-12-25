@@ -316,6 +316,7 @@ E2ERun() {
     Section("screens", TestScreens)
     Section("bar buttons", TestBarButtons)
     Section("pad", TestPad)
+    Section("pad layout", TestPadLayout)
     Section("pad resizing", TestPadResize)
     Section("keyboard typing", TestKeyboardTyping)
     Section("keyboard keys", TestKeyboardKeys)
@@ -798,6 +799,68 @@ TestPad() {
     PadDragEnd()
     Check("dragged with the pen: place saved", IniGet("Pad", "x") "," IniGet("Pad", "y"), (wa.l + 150) "," (wa.t + 160))
     HidePad()
+}
+
+; ---- the pad's layout, from Settings ----------------------------------------------------------
+TestPadLayout() {
+    Pos(c) => (c.GetPos(&x, &y, &w, &h), {x: x, y: y, r: x + w, b: y + h})
+    ShowSettings(), g := settingsGui, ShowPad()
+    wa := WorkArea()
+    WinMove(wa.l + 100, wa.t + 100, 800, 520, pad), PadLayout()
+    above := CtrlByText(g, "Combined: put the keyboard above the handwriting")
+    Toggle(above)
+    Ok("keyboard on top, handwriting below", kbRect.b <= writeRect.t && kbRect.t >= padTopH && writeRect.b - writeRect.t > 100)
+    KbResetState(), EdReset(), KbType("ok")
+    Check("its keys type", ED.text, "ok")
+    Check("its last row fills the corner", kbKeys[-1].r >= kbW - 2 * KbGap(A_ScreenDPI), true)
+    Ok("the resize button is at the pad's corner", Pos(resizeBtn.icon).b >= padChL - 6)
+    Toggle(above)
+    Ok("and back", kbRect.t >= writeRect.b)
+    Choose(DdlWith(g, "Down the left side"), 1)
+    SetPadStyle("separate"), SetPadMode("write")
+    for i, side in PAD_KEY_SIDES {
+        Choose(DdlWith(g, "Down the left side"), i)
+        bad := "", all := [spaceBtn, backBtn, tabBtn, enterBtn, resizeBtn, closeBtn]
+        for a, p in all
+            for b, q in all
+                if b > a && Pos(p.icon).x < Pos(q.icon).r && Pos(q.icon).x < Pos(p.icon).r && Pos(p.icon).y < Pos(q.icon).b && Pos(q.icon).y < Pos(p.icon).b
+                    bad .= a "/" b " "
+        mw := MinPadSize(), r := WinRect(pad)
+        Check("key buttons: " side[2], bad IniGet("Pad", "keyButtons") (r.h >= mw[2]), side[1] "1")
+        WinMove(, , mw[1], mw[2], pad), PadLayout()
+        Ok(side[2] ": below the top row on the smallest pad", Pos(spaceBtn.icon).y >= PAD_BTN_H + 4)
+    }
+    Choose(DdlWith(g, "Down the left side"), 1)
+    SetPadStyle("combined")
+    WinMove(, , 800, 420, pad), PadLayout()
+    closeDdl := 0
+    for c in g
+        if c.Type = "DDL" && JoinList(ControlGetItems(c)) = "Right,Left"
+            closeDdl := c
+    for name in ["Dictate", "Undo", "Redo"]
+        Toggle(CtrlByText(g, name " button"))
+    Ok("Dictate, Undo and Redo on the pad", padMicBtn.icon.Visible && padUndoBtn.icon.Visible && padRedoBtn.icon.Visible)
+    Choose(closeDdl, 2)
+    Ok("Close at the left, Move at the right", Pos(closeBtn.icon).x < 10 && Pos(padGrip).r > padCwL - 10)
+    KbType("hel")
+    Ok("suggestions stay clear of the buttons", altBtns[1].label.Visible && Pos(altBtns[1].label).x >= Pos(closeBtn.icon).r && Pos(clearBtn.icon).r <= Pos(padRedoBtn.icon).x)
+    Choose(closeDdl, 1)
+    for name in ["Dictate", "Undo", "Redo"]
+        Toggle(CtrlByText(g, name " button"))
+    Ok("off again", !padMicBtn.icon.Visible && !padUndoBtn.icon.Visible && Pos(closeBtn.icon).r > padCwL - 10)
+    HidePad()
+    for i, p in PAD_PLACES {
+        Choose(DdlWith(g, "Along the bottom"), i)
+        ShowPad(), r := WinRect(pad)
+        if p[1] != "last"
+            Check("pad opens: " p[2], Map("top", r.t = wa.t, "bottom", r.b = wa.b, "left", r.l = wa.l, "right", r.r = wa.r)[p[1]], true)
+        HidePad()
+    }
+    SetMode("bottom")
+    SetPadOption("padOpensAt", "opensAt", "bottom"), ShowPad()
+    Check("it opens above a bar docked there", WinRect(pad).b, WinRect(bar).t)
+    HidePad(), SetPadOption("padOpensAt", "opensAt", "last"), SetMode("float"), ResetPositions()
+    CloseSettings()
 }
 PadChecks(tag) {
     rc := Buffer(16), DllCall("GetClientRect", "ptr", pad.Hwnd, "ptr", rc)

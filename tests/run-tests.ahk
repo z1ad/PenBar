@@ -461,6 +461,24 @@ Check("screen turned: a full-width pad stays full width, at the bottom", J(Refit
 Check("screen turned: another pad is kept on screen", J(RefitPad({x: 1000, y: 100, w: 800, h: 400}, wa, tall)), "280,100,800,400")
 Check("nothing changed: nothing moves", J(RefitPad({x: 100, y: 200, w: 800, h: 400}, wa, wa)), "100,200,800,400")
 
+bb := {l: 500, t: 990, r: 1500, b: 1040}
+Check("pad opened along the bottom, above the bar docked there", J(PadEdgeRect("bottom", wa, 9, 9, 800, 400, bb, "bottom")), "0,590,1920,400")
+Check("pad opened along the bottom, the bar elsewhere", J(PadEdgeRect("bottom", wa, 9, 9, 800, 400, bb, "top")), "0,640,1920,400")
+Check("pad opened at the right", J(PadEdgeRect("right", wa, 9, 900, 800, 400, bb, "float")), "1120,640,800,400")
+for side in ["bottomleft", "bottomcenter", "bottomright", "left", "right"] {
+    bad := "", taken := [[600 - 34, 300 - 44]]        ; the resize button
+    loop 4 {
+        p := PadKeyButtonPos(side, A_Index, 4, 600, 300, 30, 40)
+        for q in taken
+            if Abs(p[1] - q[1]) < 30 && Abs(p[2] - q[2]) < 40
+                bad .= " " A_Index
+        if p[1] < 0 || p[2] < 48 || p[1] + 30 > 600 || p[2] + 40 > 300
+            bad .= " out" A_Index
+        taken.Push(p)
+    }
+    Check("key buttons " side ": on the pad, none covered", bad, "")
+}
+
 ; ---- the toolbar's order (lib\Layout.ahk) ------------------------------------------------------
 its := [["write", 1], ["mic", 0], ["copy", 1], ["paste", 0]]
 Check("standard order", J(ToolbarOrder([], its, ["a1", "a2"])), "write,mic,-,copy,paste,-,a1,a2,add")

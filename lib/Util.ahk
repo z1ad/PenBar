@@ -16,6 +16,14 @@ IndexOf(arr, v) {
     return 1
 }
 
+; Is v the value of one of choices ([value, name] each)?
+IsListed(choices, v) {
+    for c in choices
+        if c[1] = v
+            return true
+    return false
+}
+
 ; arr with v in it (on) or not (off), as a new array; empty entries dropped.
 ListSet(arr, v, on) {
     out := []
@@ -52,14 +60,29 @@ PAD_MIN_INK := 60, KB_ASPECT := 0.36, KB_MAX_H := 230
 
 ; Smallest pad [w, h] for a mode: a usable writing / keyboard area below the
 ; top row (topH physical), minW and btnH logical. The writing pad has its keys
-; (Space, Backspace, Tab, Enter, resize) in one row along the bottom.
-PadMinSize(mode, topH, minW, btnH, dpi) {
+; (Space, Backspace, Tab, Enter, resize) in one row along the bottom, or in a
+; column (column) down one side.
+PadMinSize(mode, topH, minW, btnH, dpi, column := false) {
     k := dpi / 96
     w := Round(minW * k)
     h := mode = "both" ? topH + Round(PAD_MIN_INK * k) + Min(Round(w * KB_ASPECT), Round(KB_MAX_H * k))
        : mode = "keys" ? topH + Round(170 * k)
+       : column ? topH + Round((5 * (btnH + 3) + 4) * k)
        : topH + Round(PAD_MIN_INK * k) + Round((btnH + 8) * k)
     return [w + 2, h + 2]
+}
+
+; Where key button i of n goes on a writing pad cw x ch (logical pixels), for
+; buttons w x h: [x, y]. The resize button keeps the bottom right corner.
+PadKeyButtonPos(side, i, n, cw, ch, w, h) {
+    m := 4, step := w + 3, y := ch - m - h
+    switch side {
+        case "left":  return [m, ch - m - h - (n - i) * (h + 3)]
+        case "right": return [cw - m - w, ch - m - h - (n - i + 1) * (h + 3)]
+        case "bottomcenter": return [Max(m, (cw - n * step + 3) // 2) + (i - 1) * step, y]
+        case "bottomright":  return [cw - m - w - (n - i + 1) * step, y]
+    }
+    return [m + (i - 1) * step, y]
 }
 
 ; Keyboard height in the combined pad: set by its width cw, so the keys keep

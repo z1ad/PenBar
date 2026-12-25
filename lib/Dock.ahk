@@ -130,6 +130,20 @@ PadDropRect(mx, my, wa, thr, x, y, w, h) {
     return 0
 }
 
+; The pad put at an edge by name, its [x, y, w, h]: the full width along the
+; top or bottom, flush against a side. bar: the bar's rectangle, docked at
+; barMode; at the same edge the pad goes beside it, not over it.
+PadEdgeRect(edge, wa, x, y, w, h, bar, barMode) {
+    d := barMode = edge ? (edge = "left" || edge = "right" ? bar.r - bar.l : bar.b - bar.t) : 0
+    switch edge {
+        case "top":    return [wa.l, wa.t + d, wa.r - wa.l, h]
+        case "bottom": return [wa.l, wa.b - d - h, wa.r - wa.l, h]
+        case "left":   return [wa.l + d, ClampY(y, h, wa), w, h]
+        case "right":  return [wa.r - d - w, ClampY(y, h, wa), w, h]
+    }
+    return [x, y, w, h]
+}
+
 ; A window pulled back fully onto the work area, shrunk if it is too big.
 FitRect(x, y, w, h, wa) {
     nw := Min(w, wa.r - wa.l), nh := Min(h, wa.b - wa.t)

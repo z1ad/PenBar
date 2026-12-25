@@ -120,6 +120,20 @@ autoOpen   := IniInt("Pad", "openOnTap", 1)     ; tap a text field: open the pad
 tabletOnly := IniInt("Pad", "openInTabletModeOnly", 0)  ; keyboard attached: taps don't open it
 padSquare  := IniInt("Pad", "square", 0)  ; held resize: keyboard sized for square keys
 openOnClick := IniInt("Pad", "openOnClick", 0) ; mouse clicks on a text field open it too
+; the pad's layout (Settings > Pad)
+padKeysTop  := IniInt("Pad", "keyboardOnTop", 0)       ; combined pad: the keyboard above the writing area
+padKeySide  := IniRead(iniFile, "Pad", "keyButtons", "bottomleft")   ; Space, Backspace, Tab, Enter on the writing pad
+padCloseLeft := IniInt("Pad", "closeLeft", 0)          ; Close at the left, Move at the right
+padExtras   := StrSplit(IniRead(iniFile, "Pad", "extraButtons", ""), ",", " ")   ; "mic", "undo", "redo" on the pad too
+padOpensAt  := IniRead(iniFile, "Pad", "opensAt", "last")
+PAD_KEY_SIDES := [["bottomleft", "Bottom left"], ["bottomcenter", "Bottom centre"], ["bottomright", "Bottom right"],
+    ["left", "Down the left side"], ["right", "Down the right side"]]
+PAD_PLACES := [["last", "Where I left it"], ["bottom", "Along the bottom"], ["top", "Along the top"], ["left", "At the left"],
+    ["right", "At the right"]]
+if !IsListed(PAD_KEY_SIDES, padKeySide)
+    padKeySide := "bottomleft"
+if !IsListed(PAD_PLACES, padOpensAt)
+    padOpensAt := "last"
 ; Customise tab
 kbLayoutName := KbLayoutId(IniRead(iniFile, "Keyboard", "layout", "qwerty"))
 kbHints    := IniInt("Keyboard", "keyHints", 1)        ; Shift symbol in the corner of a key
@@ -1335,6 +1349,7 @@ ShowPad(m := "both") {
     global padVisible, padPrevState
     if !padVisible
         padPrevState := barState                     ; closing the pad goes back to this
+    opening := !padVisible
     if !pad
         BuildPad()
     else
@@ -1344,11 +1359,24 @@ ShowPad(m := "both") {
         SetPadMode(m = "write" || m = "keys" ? m : lastSingle)
     else
         SetPadMode("both")
-    KeepPadOnScreen()
     if barFullWithPad
         SetBarState("full", false)                   ; pad open: the whole toolbar
+    if opening && padOpensAt != "last"
+        PadGoTo(padOpensAt)
+    KeepPadOnScreen()
     RaiseOnTop(true)                                 ; asked for: in front, even of a full-screen app
     TapLog("ShowPad from: " PadCaller())
+}
+
+; Put the pad along the top or bottom edge or at a side of its screen, next to
+; the bar if that is docked there too (lib\Dock.ahk).
+PadGoTo(edge) {
+    WinGetPos(&x, &y, &w, &h, pad)
+    PadWorkArea(&L, &T, &R, &B)
+    WinGetPos(&bx, &by, &bw, &bh, bar)
+    r := PadEdgeRect(edge, {l: L, t: T, r: R, b: B}, x, y, w, h, {l: bx, t: by, r: bx + bw, b: by + bh}, mode)
+    WinMove(r[1], r[2], r[3], r[4], pad)
+    PadLayout()
 }
 
 ; Which functions led here (for the tap log).
@@ -1573,7 +1601,7 @@ BuildPad() {
 }
 
 ; Smallest pad: a usable writing / keyboard area below the top row.
-MinPadSize() => PadMinSize(padMode, padTopH, padMinW, PAD_BTN_H, A_ScreenDPI)   ; lib\Util.ahk
+MinPadSize() => PadMinSize(padMode, padTopH, padMinW, PAD_BTN_H, A_ScreenDPI, padKeySide = "left" || padKeySide = "right")   ; lib\Util.ahk
 
 
 ; Grow the pad to the minimum size if needed, keeping it on screen.
@@ -1617,21 +1645,29 @@ PadSyncSize() {
     PadLayout()
 }
 
-; Top row: [move], then suggestions (+ Clear) or [Clear] ... [close].
+; Top row: [move], then suggestions (+ Clear) or [Clear] ... [close]. Or the
+; other way round, with Close at the left (Settings > Pad).
 PadTopRow() {
     if !pad || !padCwL
         return
     step := ICON_W + 3
-    ; [move] ... [close]: Dictate, Undo and Redo are on the toolbar, which is
-    ; fully shown while the pad is open. Separate panels: [move][switch].
+    ; Dictate, Undo and Redo are on the toolbar, which is fully shown while the
+    ; pad is open; Settings can put them here too. Separate panels: [switch].
     for b in [swapBtn, splitBtn, padMicBtn, padUndoBtn, padRedoBtn]
         b.icon.Visible := false
-    fixed := padStyle = "separate" ? [padGrip, swapBtn.icon] : [padGrip]
-    for i, c in fixed
-        c.Move(4 + (i - 1) * step, 4, ICON_W, PAD_BTN_H), c.Visible := true
-    closeBtn.icon.Move(padCwL - 4 - ICON_W, 4, ICON_W, PAD_BTN_H), closeBtn.icon.Visible := true
-    limit := padCwL - 4 - ICON_W - 6
-    x := 4 + fixed.Length * step + 6
+    row := [padGrip]
+    if padStyle = "separate"
+        row.Push(swapBtn.icon)
+    for pair in [["mic", padMicBtn], ["undo", padUndoBtn], ["redo", padRedoBtn]]
+        if InArray(padExtras, pair[1])
+            row.Push(pair[2].icon)
+    PlaceAt(c, i, fromLeft) => (c.Move(fromLeft ? 4 + (i - 1) * step : padCwL - 4 - ICON_W - (i - 1) * step, 4, ICON_W, PAD_BTN_H), c.Visible := true)
+    for i, c in row
+        PlaceAt(c, i, !padCloseLeft)
+    PlaceAt(closeBtn.icon, 1, padCloseLeft)
+    ; suggestions and Clear between them
+    x := 4 + (padCloseLeft ? 1 : row.Length) * step + 6
+    limit := padCwL - 4 - (padCloseLeft ? row.Length : 1) * step - 3
     hasAlts := curAlts.Length > 0
     for i, b in altBtns {
         if hasAlts && i <= curAlts.Length && x + 110 <= limit - (ICON_W + clearBtn.lw + 3) {
@@ -1647,14 +1683,16 @@ PadTopRow() {
     ShowButton(clearBtn, showClear)
 }
 
-; Writing pad: Space, Backspace, Tab, Enter along the bottom from the left, on
-; the same line as the resize button (bottom right). Close stays top right.
+; Writing pad: Space, Backspace, Tab, Enter in a row along the bottom, on the
+; same line as the resize button (bottom right), or down one side.
 PadBottomRow() {
     row := [spaceBtn, backBtn, tabBtn, enterBtn]
     show := padMode = "write"
     for i, b in row {
-        if show
-            b.icon.Move(4 + (i - 1) * (ICON_W + 3), padChL - 4 - PAD_BTN_H, ICON_W, PAD_BTN_H)
+        if show {
+            p := PadKeyButtonPos(padKeySide, i, row.Length, padCwL, padChL, ICON_W, PAD_BTN_H)   ; lib\Util.ahk
+            b.icon.Move(p[1], p[2], ICON_W, PAD_BTN_H)
+        }
         ShowButton(b, show)
     }
 }
@@ -1665,7 +1703,7 @@ PlacePadResizer() {
     if !resizeBtn || (!kbCorner && padMode != "write")
         return
     s := 96 / A_ScreenDPI, c := kbCorner
-    if padMode = "write" {                            ; no keyboard: bottom right, on the button row
+    if padMode = "write" || KbOnTop() {               ; no keyboard there: bottom right, on the button row
         w := ICON_W, h := PAD_BTN_H, x := padCwL - 4 - w, y := padChL - 4 - h
     } else {
         x := Round((kbOrigin[1] + c.l) * s), y := Round((kbOrigin[2] + c.t) * s)
@@ -1679,6 +1717,9 @@ PlacePadResizer() {
     DllCall("SetWindowPos", "ptr", resizeBtn.icon.Hwnd, "ptr", 0, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x13)
 }
 
+; Combined pad with the keyboard above the writing area?
+KbOnTop() => padMode = "both" && padKeysTop
+
 ; Fit the rows, writing area / keyboard and resize handle to the pad's size.
 PadLayout() {
     global writeRect, kbW, kbH, kbOrigin, kbBmp, padCwL
@@ -1689,11 +1730,12 @@ PadLayout() {
     padCwL := Round(cw * s), chL := Round(ch * s)
     global padChL := chL
     ; "both": the keyboard height follows the width; the writing area gets the rest
-    kbTop := padMode = "both" ? ch - PadKbHeight(cw, ch - padTopH, padSquare, A_ScreenDPI) : padTopH
-    writeRect := {l: 0, t: padTopH, r: cw, b: padMode = "both" ? kbTop : ch}   ; ink goes around the bottom buttons too
-    global kbRect := {l: 0, t: kbTop, r: cw, b: ch}
+    kbh := padMode = "both" ? PadKbHeight(cw, ch - padTopH, padSquare, A_ScreenDPI) : ch - padTopH
+    kbTop := KbOnTop() ? padTopH : ch - kbh, kbEnd := kbTop + kbh
+    writeRect := {l: 0, t: KbOnTop() ? kbEnd : padTopH, r: cw, b: padMode != "both" || KbOnTop() ? ch : kbTop}   ; ink goes around the bottom buttons too
+    global kbRect := {l: 0, t: kbTop, r: cw, b: kbEnd}
     PadTopRow(), PadBottomRow()
-    kbPic.Move(0, Round(kbTop * s), padCwL, chL - Round(kbTop * s))
+    kbPic.Move(0, Round(kbTop * s), padCwL, Round(kbEnd * s) - Round(kbTop * s))
     DllCall("GetClientRect", "ptr", kbPic.Hwnd, "ptr", rc)
     nw := NumGet(rc, 8, "int"), nh := NumGet(rc, 12, "int")
     DllCall("ClientToScreen", "ptr", kbPic.Hwnd, "ptr", pt)
@@ -2041,12 +2083,12 @@ CreateKeyboard() {
 ; Work out key rectangles for the current layer and size (keyboard-local pixels).
 LayoutKeys() {
     global kbKeys, kbLayoutKey, kbCenters, kbTemplates
-    key := kbLayer "|" kbW "|" kbH
+    key := kbLayer "|" kbW "|" kbH "|" KbOnTop()
     if kbLayoutKey = key && kbKeys.Length               ; keep the same key objects between redraws
         return
     kbLayoutKey := key
     kbKeys := []
-    lay := KbKeyRects(KB_LAYOUTS[kbLayer], kbW, kbH, KbGap(A_ScreenDPI), Round(ICON_W * A_ScreenDPI / 96))
+    lay := KbKeyRects(KB_LAYOUTS[kbLayer], kbW, kbH, KbGap(A_ScreenDPI), KbOnTop() ? 0 : Round(ICON_W * A_ScreenDPI / 96))
     kbKeys := lay.keys
     ; the resize button sits in the bottom row's corner cell, as wide as the move button
     global kbCorner := lay.corner
@@ -2148,10 +2190,11 @@ KbFont(dc) {
 ; Drawn once and kept, so switching screens and typing are instant.
 KbBase() {
     global kbCache, kbCacheSize
-    if kbCacheSize != kbW "x" kbH {
+    size := kbW "x" kbH "x" KbOnTop()
+    if kbCacheSize != size {
         for k, hbm in kbCache
             DllCall("DeleteObject", "ptr", hbm)
-        kbCache := Map(), kbCacheSize := kbW "x" kbH
+        kbCache := Map(), kbCacheSize := size
     }
     key := KbStateKey()
     if kbCache.Has(key)
@@ -3508,6 +3551,17 @@ ShowSettings() {
     g.AddText("Section x30 y50", "Layout:")
     g.AddRadio("xs+8 y+6 Checked" (padStyle = "combined"), "Combined: handwriting above the keyboard (default)").OnEvent("Click", (*) => SetPadStyle("combined"))
     g.AddRadio("xs+8 y+6 Checked" (padStyle = "separate"), "Separate: switch between handwriting and keyboard").OnEvent("Click", (*) => SetPadStyle("separate"))
+    g.AddCheckbox("xs y+12 Checked" padKeysTop, "Combined: put the keyboard above the handwriting").OnEvent("Click", (c, *) => SetPadOption("padKeysTop", "keyboardOnTop", c.Value))
+    g.AddText("xs y+16 w170", "Key buttons:")
+    AddChoice(g, "x+8 yp-4 w200", PAD_KEY_SIDES, padKeySide, (v) => SetPadOption("padKeySide", "keyButtons", v))
+    g.AddText("xs y+4 w420 cGray", "(Space, Backspace, Tab and Enter on the separate handwriting panel)")
+    g.AddText("xs y+12 w170", "Close button:")
+    AddChoice(g, "x+8 yp-4 w200", [[0, "Right"], [1, "Left"]], padCloseLeft, (v) => SetPadOption("padCloseLeft", "closeLeft", v))
+    g.AddText("xs y+12", "Also on the pad, next to Move:")
+    for pair in [["mic", "Dictate button"], ["undo", "Undo button"], ["redo", "Redo button"]]
+        g.AddCheckbox((A_Index = 1 ? "xs+8 y+6" : "x+14 yp") " Checked" InArray(padExtras, pair[1]), pair[2]).OnEvent("Click", PadExtraFn(pair[1]))
+    g.AddText("xs y+14 w170", "The pad opens:")
+    AddChoice(g, "x+8 yp-4 w200", PAD_PLACES, padOpensAt, (v) => SetPadOption("padOpensAt", "opensAt", v))
     g.AddCheckbox("xs y+18 Checked" autoOpen, "Open the pad when tapping a text field").OnEvent("Click", (c, *) => (c.Value != autoOpen && ToggleAutoOpen()))
     g.AddCheckbox("xs y+8 Checked" tabletOnly, "Only in tablet mode (not with the keyboard attached)").OnEvent("Click", (c, *) => SetTabletOnly(c.Value))
     g.AddCheckbox("xs y+8 Checked" openOnClick, "Mouse clicks on a text field open it too").OnEvent("Click", (c, *) => (c.Value != openOnClick && ToggleOpenOnClick()))
@@ -3582,6 +3636,17 @@ ShowSettings() {
     settingsGui := g
     g.Show()
 }
+
+; A drop-down list for a setting: choices are [value, name], fn gets the value.
+AddChoice(g, opt, choices, value, fn) {
+    names := [], pick := 1
+    for c in choices
+        names.Push(c[2]), pick := c[1] = value ? A_Index : pick
+    ddl := g.AddDropDownList(opt " Choose" pick, names)
+    ddl.OnEvent("Change", (c, *) => fn(choices[c.Value][1]))
+    return ddl
+}
+PadExtraFn(id) => (c, *) => SetPadExtra(id, c.Value)
 
 ; Rebuilt each time it opens, so it always matches the tray menu.
 CloseSettings() {
@@ -3683,6 +3748,21 @@ SetPadStyle(st) {
     IniWrite(st, iniFile, "Pad", "style")
     if pad
         SetPadMode(st = "separate" ? lastSingle : "both")
+}
+
+; One of the pad's layout settings: its variable, its name in PenBar.ini.
+SetPadOption(name, key, value) {
+    global padKeysTop, padKeySide, padCloseLeft, padOpensAt
+    %name% := value
+    IniWrite(value, iniFile, "Pad", key)
+    if pad
+        PadFitMin(), PadLayout()
+}
+
+SetPadExtra(id, on) {
+    global padExtras := ListSet(padExtras, id, on)
+    IniWrite(JoinList(padExtras), iniFile, "Pad", "extraButtons")
+    PadTopRow()
 }
 
 SetTabletOnly(on) {
