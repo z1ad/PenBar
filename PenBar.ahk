@@ -116,6 +116,7 @@ openOnClick := IniInt("Pad", "openOnClick", 0) ; mouse clicks on a text field op
 kbLayoutName := KbLayoutId(IniRead(iniFile, "Keyboard", "layout", "qwerty"))
 kbHints    := IniInt("Keyboard", "keyHints", 1)        ; Shift symbol in the corner of a key
 kbHoldMs   := IniInt("Keyboard", "holdDelay", 300)     ; hold a key this long for accents
+kbShiftClear := IniInt("Keyboard", "shiftClear", 0)    ; Shift + Backspace empties the whole text box
 HOLD_DELAYS := Map(300, "Short (0.3 s)", 500, "Medium (0.5 s)", 800, "Long (0.8 s)")
 if !HOLD_DELAYS.Has(kbHoldMs)
     kbHoldMs := 300
@@ -1957,7 +1958,7 @@ KbKeyOn(key) {
 }
 
 ; Letters are capitals when exactly one of Shift / Caps Lock is on.
-KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"]}
+KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"], clear: kbShiftClear}
 KbUpper() => KbIsUpper(KbSt())
 
 ; Shift also brings up the symbols on the number / punctuation keys (Shift+2 = @).
@@ -2252,7 +2253,7 @@ KbOnDown(p) {
     }
     kbDown := KbHit(p)
     KbShowPressed()
-    if kbDown && kbDown.k = "back" && kbLayer = "abc" && kbShift > 0 {   ; Shift + Backspace: clear everything
+    if kbDown && kbDown.k = "back" && kbShiftClear && kbLayer = "abc" && kbShift > 0 {   ; Shift + Backspace: clear everything
         kbShift := 0, kbWord := ""
         EnsureTarget(), ForgetHist()
         Out("^a{Delete}")
@@ -3394,6 +3395,7 @@ ShowSettings() {
     for ms, name in DELAYS
         names.Push(name), delayList.Push(ms), pick := ms = delayMs ? names.Length : pick
     g.AddDropDownList("x+8 yp-4 w150 Choose" pick, names).OnEvent("Change", (c, *) => SetDelay(delayList[c.Value]))
+    g.AddCheckbox("xs y+14 Checked" kbShiftClear, "Shift + Backspace clears the whole text box").OnEvent("Click", (c, *) => SetShiftClear(c.Value))
     g.AddText("xs y+16", "Dictation:")
     dmodes := ["offline", "windows"]
     g.AddDropDownList("x+8 yp-4 w330 Choose" IndexOf(dmodes, dictMode),
@@ -3713,6 +3715,12 @@ SetKbLayout(name) {
 SetKbHints(on) {
     global kbHints := !!on
     IniWrite(kbHints, iniFile, "Keyboard", "keyHints")
+    RedrawKeyboard()
+}
+
+SetShiftClear(on) {
+    global kbShiftClear := !!on
+    IniWrite(kbShiftClear, iniFile, "Keyboard", "shiftClear")
     RedrawKeyboard()
 }
 

@@ -259,7 +259,7 @@ Check("an unknown theme falls back to Match Windows", ThemeId("tartan"), "system
 Check("light theme: dark ink and text", THEMES["light"].ink THEMES["light"].fg, "1A1A1A1A1A1A")
 Check("RGB to GDI's BGR", Format("{:06X}", ThemeBGR("0F6CBD")), "BD6C0F")
 
-st(layer := "abc", shift := 0, caps := 0, fn := 0) => {layer: layer, shift: shift, caps: caps, fn: fn}
+st(layer := "abc", shift := 0, caps := 0, fn := 0, clear := 0) => {layer: layer, shift: shift, caps: caps, fn: fn, clear: clear}
 J(arr) {                                           ; a list as "a,b,c" (for comparing)
     s := ""
     for v in arr
@@ -487,7 +487,8 @@ Check("Caps Lock: capital", KbKeyLabel(kq, st(, 0, 1)), "Q")
 Check("Shift and Caps Lock: lower case", KbKeyLabel(kq, st(, 1, 1)), "q")
 Check("Shift on a number shows its symbol", KbKeyLabel(k2, st(, 1)), "@")
 Check("Fn on a number shows its F key", KbKeyLabel(k2, st(, , , 1)), "F2")
-Check("Shift + Backspace clears", KbKeyLabel(kb, st(, 1)), "Clear")
+Check("Shift + Backspace is Backspace", KbKeyLabel(kb, st(, 1)), "⌫")
+Check("unless it is set to clear", KbKeyLabel(kb, st(, 1, , , 1)), "Clear")
 Check("symbols screen ignores Shift", KbKeyLabel(kq, st("sym", 1)), "q")
 Check("hint on a number key", KbKeyHint(k2, st(), 1), "@")
 Check("no hint with Shift (the key shows it)", KbKeyHint(k2, st(, 1), 1), "")

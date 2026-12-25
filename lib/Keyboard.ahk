@@ -123,7 +123,8 @@ KbKeyAt(keys, p) {
     return 0
 }
 
-; st: {layer, shift (0 off, 1 next key, more = held), caps, fn}.
+; st: {layer, shift (0 off, 1 next key, more = held), caps, fn, clear (Shift +
+; Backspace clears the text box)}.
 ; Letters are capitals when exactly one of Shift / Caps Lock is on.
 KbIsUpper(st) => st.layer = "abc" && (st.caps != (st.shift > 0))
 ; Shift also brings up the symbols on the number / punctuation keys (Shift+2 = @).
@@ -132,7 +133,7 @@ KbIsFnKey(key, st) => st.fn && st.layer = "abc" && key.k = "char" && KB_FN_KEYS.
 
 ; What a key shows.
 KbKeyLabel(key, st) => KbIsFnKey(key, st) ? "F" KB_FN_KEYS[key.v]
-    : key.k = "back" && st.layer = "abc" && st.shift > 0 ? "Clear"
+    : key.k = "back" && st.clear && st.layer = "abc" && st.shift > 0 ? "Clear"
     : KbIsShifted(key, st) ? KB_HINT[key.v]
     : key.k = "char" && KbIsUpper(st) ? StrUpper(key.lab) : key.lab
 

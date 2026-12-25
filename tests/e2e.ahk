@@ -787,7 +787,12 @@ TestKeyboardTyping() {
     Check("Backspace key", ED.text, "ab")
     Check("Backspace shortens the word", kbWord, "ab")
     KbResetState(), KbTap("shift"), KbTap("back")
-    Check("Shift + Backspace clears everything", ED.text, "")
+    Check("Shift + Backspace deletes one character", ED.text, "a")
+    KbType("bcd")
+    SetShiftClear(true)
+    KbResetState(), KbTap("shift"), KbTap("back")
+    Check("or clears everything, when turned on", ED.text, "")
+    SetShiftClear(false)
     EdReset()
     KbType("ab"), KbTap("enter"), KbTap("tab")
     Check("Enter and Tab keys", ED.text, "ab`n`t")
@@ -866,7 +871,7 @@ TestKeyboardKeys() {
     Check("q shows q", KbLabel(k), "q")
     KbResetState(), KbTap("shift")
     Check("with Shift it shows Q", KbLabel(k), "Q")
-    Check("and Backspace shows Clear", KbLabel(KbFind("back")), "Clear")
+    Check("and Backspace stays Backspace", KbLabel(KbFind("back")), "⌫")
     KbResetState()
     Check("number keys hint their symbol", KbHint(KbFind("2")), "@")
     Ok("the keyboard is drawn", kbBmp && kbCache.Count >= 1)
@@ -1298,6 +1303,7 @@ TestSettingsWindow() {
                  ["Mouse clicks on a text field open it too", "Pad", "openOnClick"],
                  ["Add a space after each word", "Pad", "autoSpace"],
                  ["Undo outside the pad deletes the last word (not Ctrl+Z)", "Undo", "fallbackDeleteWord"],
+                 ["Shift + Backspace clears the whole text box", "Keyboard", "shiftClear"],
                  ["Check for updates automatically (once a day)", "General", "checkForUpdates"]] {
         cb := CtrlByText(g, pair[1]), was := cb.Value
         Toggle(cb)
