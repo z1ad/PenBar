@@ -6,6 +6,30 @@
 
 DOCK_ORDER := ["right", "bottom", "left", "top"]
 
+; Which of mons (each {l, t, r, b}) the point is on, or else the nearest one.
+MonitorIndexAt(mons, x, y) {
+    best := 1, bestD := -1
+    for i, m in mons {
+        dx := Max(m.l - x, 0, x - (m.r - 1)), dy := Max(m.t - y, 0, y - (m.b - 1))
+        d := dx * dx + dy * dy
+        if bestD < 0 || d < bestD
+            best := i, bestD := d
+    }
+    return best
+}
+
+; The pad after the screen turned or changed size: want is where it was put
+; ({x, y, w, h}) on a work area that was old and is now wa. A pad as wide as
+; the screen stays so, and one at the bottom stays there.
+RefitPad(want, old, wa) {
+    x := want.x, y := want.y, w := want.w, h := want.h
+    if x <= old.l && x + w >= old.r
+        x := wa.l, w := wa.r - wa.l
+    if y + h >= old.b
+        y := wa.b - h
+    return FitRect(x, y, w, h, wa)
+}
+
 ; A position kept fully inside the work area.
 ClampX(x, w, wa) => Max(wa.l, Min(x, wa.r - w))
 ClampY(y, h, wa) => Max(wa.t, Min(y, wa.b - h))

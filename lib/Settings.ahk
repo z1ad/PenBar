@@ -28,7 +28,7 @@ KbLetterRow(layout, row) => StrSplit(KB_LETTER_ROWS[KbLayoutId(layout)][row])
 ; defaults" cover these, except the keys below: where the bar and pad sit and
 ; how big the pad is belong to one screen, not to every device.
 SETTINGS_SECTIONS := ["Bar", "Pad", "Keyboard", "Apps", "Undo", "Dictation", "General"]
-DEVICE_KEYS := ["Bar|x", "Bar|y", "Bar|dockX", "Bar|dockY", "Pad|x", "Pad|y", "Pad|w", "Pad|h", "Pad|square",
+DEVICE_KEYS := ["Bar|x", "Bar|y", "Bar|monitor", "Bar|dockX", "Bar|dockY", "Pad|x", "Pad|y", "Pad|w", "Pad|h", "Pad|square",
     "General|lastUpdateCheck", "General|openSettings"]
 
 IsSharedSetting(section, key) {

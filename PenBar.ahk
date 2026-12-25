@@ -67,6 +67,8 @@ barX      := IniRead(iniFile, "Bar", "x", "")
 barY      := IniRead(iniFile, "Bar", "y", "")
 dockY     := IniRead(iniFile, "Bar", "dockY", "")
 dockX     := IniRead(iniFile, "Bar", "dockX", "")
+barMonitor := IniRead(iniFile, "Bar", "monitor", "")      ; the monitor the bar is on ("": the main one)
+monitorList := 0
 padX      := IniRead(iniFile, "Pad", "x", "")
 padY      := IniRead(iniFile, "Pad", "y", "")
 autoSpace := IniInt("Pad", "autoSpace", 1)
@@ -202,6 +204,7 @@ if lastTool != "both"                   ; the tiny bar always opens the pad
     lastTool := "both"
 
 UpdateStartup()
+lastWork := WorkArea()
 BuildBar()
 BuildTrayMenu()
 CheckPosture()
@@ -221,7 +224,8 @@ OnMessage(0x200, OnMouse)              ; WM_MOUSEMOVE   (mouse can write too)
 OnMessage(0x201, OnMouse)              ; WM_LBUTTONDOWN
 OnMessage(0x202, OnMouse)              ; WM_LBUTTONUP
 OnMessage(0x203, OnMouse)              ; WM_LBUTTONDBLCLK (fast second tap)
-OnMessage(0x1A, OnSettingChange)       ; WM_SETTINGCHANGE: Windows' light / dark theme
+OnMessage(0x1A, OnSettingChange)       ; WM_SETTINGCHANGE: Windows' light / dark theme, the work area, tablet mode
+OnMessage(0x7E, OnDisplayChange)       ; WM_DISPLAYCHANGE: the screen turned or changed size
 OnExit(SaveAll)
 OnExit((*) => StopDictation(true))
 if !PENBAR_TEST
@@ -553,8 +557,8 @@ BuildBar() {
     }
     addLw := appAddBtn && barLabels ? MeasureText("Add app") + 6 : 0
     if barLabels && !vertical {
-        MonitorGetWorkArea(, &L, &T, &R, &B)
-        avail := (R - L) * 96 / A_ScreenDPI - 16
+        wa := WorkArea()
+        avail := (wa.r - wa.l) * 96 / A_ScreenDPI - 16
         fixed := 2 * m + 4 * step + grp - gap, lsum := 0
         for i, it in BAR_ITEMS
             if shown[i]
@@ -871,11 +875,69 @@ TipWatch() {
     }
 }
 
-; The work area (screen minus taskbar) of a monitor, as {l, t, r, b}.
-WorkArea(mon?) {
-    MonitorGetWorkArea(mon?, &L, &T, &R, &B)
-    return {l: L, t: T, r: R, b: B}
+; Every monitor: {name, l, t, r, b, wa: its work area (without the taskbar)}.
+; monitorList: a list the tests put in place of the real monitors.
+Monitors() {
+    if monitorList
+        return monitorList
+    list := []
+    loop MonitorGetCount() {
+        MonitorGet(A_Index, &L, &T, &R, &B)
+        m := {name: MonitorGetName(A_Index), l: L, t: T, r: R, b: B, primary: A_Index = MonitorGetPrimary()}
+        MonitorGetWorkArea(A_Index, &L, &T, &R, &B)
+        m.wa := {l: L, t: T, r: R, b: B}
+        list.Push(m)
+    }
+    return list
 }
+
+MonitorAt(x, y) {
+    mons := Monitors()
+    return mons[MonitorIndexAt(mons, x, y)]                ; lib\Dock.ahk
+}
+
+; The work area of the monitor the bar was put on (the main one if that
+; monitor is gone), as {l, t, r, b}.
+WorkArea() {
+    main := 0
+    for m in Monitors() {
+        if m.name = barMonitor
+            return m.wa
+        if !main || m.primary
+            main := m
+    }
+    return main.wa
+}
+
+; The bar belongs to the monitor at this point from now on.
+SetBarMonitor(x, y) {
+    global barMonitor
+    m := MonitorAt(x, y)
+    if m.name = barMonitor || (barMonitor = "" && m.primary)
+        return
+    barMonitor := m.primary ? "" : m.name
+    IniWrite(barMonitor, iniFile, "Bar", "monitor")
+}
+
+; The screen turned, changed size or got another monitor, or the taskbar
+; moved: put the bar back on its edge and the pad back where it was put. The
+; saved places stay as they are, so turning the screen back restores them.
+ScreenChanged() {
+    global lastWork
+    old := lastWork, lastWork := WorkArea()
+    BuildBar()                                       ; labels are shortened to fit the screen
+    if !pad
+        return
+    if IsInteger(padX) && IsInteger(padY) && IsInteger(padW) && IsInteger(padH) {
+        want := {x: Integer(padX), y: Integer(padY), w: Integer(padW), h: Integer(padH)}
+        r := RefitPad(want, old, MonitorAt(want.x + want.w // 2, want.y + want.h // 2).wa)
+        WinMove(r[1], r[2], r[3], r[4], pad)
+    }
+    KeepPadOnScreen()
+    PadLayout()
+}
+
+OnDisplayChange(*) => SetTimer(ScreenChanged, -400)     ; every PenBar window gets the message: act once
 
 ; Where the bar belongs for the current mode and size (lib\Dock.ahk).
 BarTarget(&x, &y) {
@@ -927,11 +989,11 @@ ArrowBack() => IsVertical() ? "up" : "left"
 UpdateAnchors() {
     global vAnchorBottom, hAnchorRight
     WinGetPos(&x, &y, &w, &h, bar)
-    MonitorGetWorkArea(, &L, &T, &R, &B)
+    wa := WorkArea()
     if IsVertical()
-        vAnchorBottom := (y + h / 2) > (T + B) / 2
+        vAnchorBottom := (y + h / 2) > (wa.t + wa.b) / 2
     else
-        hAnchorRight := (x + w / 2) > (L + R) / 2
+        hAnchorRight := (x + w / 2) > (wa.l + wa.r) / 2
 }
 
 ; Show either the full bar or the minimized row, without resizing the window.
@@ -1010,9 +1072,9 @@ PostureIs(slate) {
     static last := -1
     if slate = last
         return
-    last := slate
-    if autoMin && bar
-        SetBarState(padVisible ? "full" : "tiny", false)  ; the bar follows the pad
+    first := last = -1, last := slate
+    if autoMin && bar && !first
+        SetBarState(slate || padVisible ? "full" : "tiny", false)
 }
 
 ShowDockMenu(*) {
@@ -1081,6 +1143,7 @@ OnExitMove(wParam, lParam, msg, hwnd) {
 BarDropped(mx, my) {
     global barX, barY, dockX, dockY
     WinGetPos(&x, &y, &w, &h, bar)
+    SetBarMonitor(mx, my)
     wa := WorkArea(), L := wa.l, T := wa.t, R := wa.r, B := wa.b
     ; Dropped with the pen/pointer at a screen edge: dock to that edge (in a
     ; corner, the current or last dock wins).
@@ -1271,13 +1334,8 @@ PadCaller() {
 ; Work area of the screen the pad is (mostly) on.
 PadWorkArea(&L, &T, &R, &B) {
     WinGetPos(&x, &y, &w, &h, pad)
-    mon := MonitorGetPrimary()
-    loop MonitorGetCount() {
-        MonitorGet(A_Index, &l, &t, &r, &b)
-        if x + w // 2 >= l && x + w // 2 < r && y + h // 2 >= t && y + h // 2 < b
-            mon := A_Index
-    }
-    MonitorGetWorkArea(mon, &L, &T, &R, &B)
+    wa := MonitorAt(x + w // 2, y + h // 2).wa
+    L := wa.l, T := wa.t, R := wa.r, B := wa.b
 }
 
 ; Resize button: drag to resize (an outline follows, the pad is resized once
@@ -1477,7 +1535,8 @@ BuildPad() {
         WinMove(, , Max(Integer(padW), mw[1]), Max(Integer(padH), mw[2]), pad)
     }
     WinGetPos(, , &w, &h, pad)
-    MonitorGetWorkArea(, &L, &T, &R, &B)
+    wa := padX = "" || padY = "" ? WorkArea() : MonitorAt(Integer(padX) + w // 2, Integer(padY) + h // 2).wa
+    L := wa.l, T := wa.t, R := wa.r, B := wa.b
     x := (padX = "") ? L + (R - L - w) // 2 : Max(L, Min(Integer(padX), R - w))
     y := (padY = "") ? B - h - 12 : Max(T, Min(Integer(padY), B - h))
     PadLayout()
@@ -1495,7 +1554,7 @@ PadFitMin() {
     if w >= mw[1] && h >= mw[2]
         return
     w := Max(w, mw[1]), h := Max(h, mw[2])
-    MonitorGetWorkArea(, &L, &T, &R, &B)
+    PadWorkArea(&L, &T, &R, &B)
     WinMove(Max(L, Min(x, R - w)), Max(T, Min(y, B - h)), w, h, pad)
 }
 
@@ -3816,6 +3875,8 @@ RefreshTheme() {
 
 ; Windows switched between light and dark: follow it when the theme is "Match Windows".
 OnSettingChange(wParam, lParam, *) {
+    if wParam = 0x2F                                 ; SPI_SETWORKAREA: the taskbar moved or changed size
+        return OnDisplayChange()
     if themeName != "system" || !lParam || StrGet(lParam) != "ImmersiveColorSet"
         return
     if SystemUsesLight() != themeLight
@@ -4089,16 +4150,16 @@ SetDelay(ms) {
 }
 
 ResetPositions(*) {
-    global barX := "", barY := "", dockY := "", dockX := "", padX := "", padY := ""
-    for k in ["x", "y", "dockY", "dockX"]
+    global barX := "", barY := "", dockY := "", dockX := "", padX := "", padY := "", barMonitor := ""
+    for k in ["x", "y", "dockY", "dockX", "monitor"]
         try IniDelete(iniFile, "Bar", k)
     for k in ["x", "y"]
         try IniDelete(iniFile, "Pad", k)
     BuildBar()
     if pad {
         WinGetPos(, , &w, &h, pad)
-        MonitorGetWorkArea(, &L, &T, &R, &B)
-        WinMove(L + (R - L - w) // 2, B - h - 12, , , pad)
+        wa := WorkArea()
+        WinMove(wa.l + (wa.r - wa.l - w) // 2, wa.b - h - 12, , , pad)
     }
 }
 

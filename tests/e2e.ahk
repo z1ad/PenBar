@@ -305,6 +305,7 @@ E2ERun() {
     Section("bar layouts", TestBarLayouts)
     Section("bar states", TestBarStates)
     Section("docking", TestDocking)
+    Section("screens", TestScreens)
     Section("bar buttons", TestBarButtons)
     Section("pad", TestPad)
     Section("pad resizing", TestPadResize)
@@ -546,6 +547,41 @@ TestDocking() {
     r := WinRect(bar)
     Check("and centres the bar", Abs((r.l + r.r) // 2 - (wa.l + wa.r) // 2) <= 1, true)
     SetBarState("tiny", false)
+}
+
+; ---- monitors and turning the screen ------------------------------------------------------
+TestScreens() {
+    global monitorList, lastWork
+    Mon(name, l, t, r, b, main := false) => {name: name, l: l, t: t, r: r, b: b, wa: {l: l, t: t, r: r, b: b - 40}, primary: main}
+    left := Mon("LEFT", 0, 0, 1000, 800, true), right := Mon("RIGHT", 1000, 0, 1900, 800)
+    monitorList := [left, right], lastWork := WorkArea()
+    SetBarState("full", false), SetMode("float")
+    BarDropped(1896, 400)
+    r := WinRect(bar)
+    Check("dropped at the second monitor's right edge: docks there", mode "," r.r, "right,1900")
+    Check("the monitor is remembered", IniGet("Bar", "monitor"), "RIGHT")
+    SetBarState("tiny", false), SetBarState("full", false), BuildBar()
+    Check("and it stays there when the bar changes", WinRect(bar).r, 1900)
+    monitorList := [left], ScreenChanged()
+    Check("that monitor unplugged: back to the main one", WinRect(bar).r, 1000)
+    monitorList := [left, right], ScreenChanged()
+    Check("plugged in again: back on it", WinRect(bar).r, 1900)
+    BarDropped(4, 400)
+    Check("dragged back to the main monitor", mode "," WinRect(bar).l "," IniGet("Bar", "monitor"), "left,0,")
+    ; the screen turns
+    monitorList := [Mon("LEFT", 0, 0, 1200, 800, true)], ScreenChanged()
+    SetMode("right"), ShowPad(), PadDockAt(600, 759)
+    monitorList := [Mon("LEFT", 0, 0, 800, 1200, true)]
+    OnDisplayChange(), OnDisplayChange(), Sleep(700)
+    b := WinRect(bar), p := WinRect(pad)
+    Check("screen turned: the bar is on its edge", b.r, 800)
+    Check("the pad still spans the screen's bottom", p.l "," p.r "," p.b, "0,800,1160")
+    monitorList := [Mon("LEFT", 0, 0, 1200, 800, true)], ScreenChanged()
+    p := WinRect(pad)
+    Check("turned back: all as before", WinRect(bar).r "," p.l "," p.r "," p.b, "1200,0,1200,760")
+    HidePad()
+    monitorList := 0, lastWork := WorkArea()
+    SetMode("top"), SetMode("float")                 ; floating and horizontal again, ResetPositions(), SetBarState("tiny", false)
 }
 
 ; ---- every bar button -----------------------------------------------------------------------
@@ -1543,10 +1579,12 @@ TestMisc() {
     ; tablet / laptop posture: the bar follows the pad
     autoMin := 1
     PostureIs(false), PostureIs(true)
-    Check("posture change, pad closed: one icon", barState, "tiny")
-    ShowPad()
+    Check("folded into a tablet: the whole toolbar", barState, "full")
     PostureIs(false)
-    Check("posture change, pad open: the whole toolbar", barState, "full")
+    Check("keyboard attached, pad closed: one icon", barState, "tiny")
+    PostureIs(true), ShowPad()
+    PostureIs(false)
+    Check("keyboard attached, pad open: the whole toolbar", barState, "full")
     HidePad()
     autoMin := 0
     SetBarState("full", false)

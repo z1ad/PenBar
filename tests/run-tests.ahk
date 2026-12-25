@@ -451,6 +451,15 @@ Check("pad dropped in the middle", PadDropRect(900, 500, wa, 40, 100, 200, 800, 
 Check("pad pulled back on screen", J(FitRect(1500, 900, 800, 400, wa)), "1120,640,800,400")
 Check("too-big pad shrinks to the screen", J(FitRect(-10, -10, 3000, 2000, wa)), "0,0,1920,1040")
 
+mons := [{l: 0, t: 0, r: 1920, b: 1080}, {l: 1920, t: 0, r: 3840, b: 1080}, {l: 0, t: -1080, r: 1920, b: 0}]
+Check("a point on the second monitor", MonitorIndexAt(mons, 2000, 500), 2)
+Check("a point on the monitor above", MonitorIndexAt(mons, 500, -5), 3)
+Check("off every monitor: the nearest", MonitorIndexAt(mons, 5000, 500), 2)
+tall := {l: 0, t: 0, r: 1080, b: 1880}
+Check("screen turned: a full-width pad stays full width, at the bottom", J(RefitPad({x: 0, y: 640, w: 1920, h: 400}, wa, tall)), "0,1480,1080,400")
+Check("screen turned: another pad is kept on screen", J(RefitPad({x: 1000, y: 100, w: 800, h: 400}, wa, tall)), "280,100,800,400")
+Check("nothing changed: nothing moves", J(RefitPad({x: 100, y: 200, w: 800, h: 400}, wa, wa)), "100,200,800,400")
+
 ; ---- keyboard (lib\Keyboard.ahk) ---------------------------------------------------------------
 for layer, rows in KbLayers("qwerty") {
     Check(layer " has 5 rows", rows.Length, 5)
