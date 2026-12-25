@@ -364,6 +364,9 @@ Check("a swipe must start near the word's first letter", InArray(SwipeRank(Swipe
 Check("a dot is not a swipe", SwipeRank([[100, 100]], swipeWords, cen, ku, cache).Length, 0)
 Check("no keyboard: no guesses", SwipeRank(SwipeAlong("the"), swipeWords, Map(), ku, cache).Length, 0)
 
+Check("dictation: no microphone", InStr(DictationProblem("microphone`r`n"), "No microphone") = 1, true)
+Check("dictation: any other reason", InStr(DictationProblem(""), "Offline dictation stopped") = 1, true)
+
 ; ---- word-by-word undo (lib\History.ahk) ------------------------------------------------
 h := []
 for c in StrSplit("hi yo")

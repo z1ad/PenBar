@@ -79,6 +79,16 @@ SquareKbHeight(cw, dpi) {
     return Round(5 * keyW + 6 * gap)
 }
 
+; Why offline dictation stopped by itself, for the user (reason: dictate.ps1's).
+DictationProblem(reason) {
+    switch Trim(reason, " `t`r`n") {
+        case "microphone": return "No microphone was found. Plug one in, or allow desktop apps to use it in Windows Settings > Privacy > Microphone."
+        case "language":   return "Windows has no offline speech recognition for the chosen language. Add it in Windows Settings > Time & language > Speech."
+        case "speech":     return "Windows' offline speech recognition isn't installed on this PC. Use Windows voice typing instead (Settings > Typing)."
+    }
+    return "Offline dictation stopped unexpectedly. Tap Dictate to try again."
+}
+
 ; ---- update check ------------------------------------------------------------------
 ; GitHub's answer about the latest release: {msg, newer} (newer: the newer
 ; version, or "" when there is none or the answer couldn't be read).

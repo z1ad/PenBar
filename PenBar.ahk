@@ -95,6 +95,7 @@ IC := Map("move", 0xE7C2, "up", 0xE70E, "down", 0xE70D, "left", 0xE76B, "right",
 
 dictMode   := IniRead(iniFile, "Dictation", "mode", "windows")   ; "windows" (Win+H) or "offline" (instant, no overlay)
 DICT_FLAG  := A_Temp (PENBAR_TEST ? "\PenBar-test.listening" : "\PenBar.listening")
+try FileDelete(DICT_FLAG)                ; left behind if PenBar was ended abruptly
 barLabels  := IniInt("Bar", "labels", 1)
 barHidden  := StrSplit(IniRead(iniFile, "Bar", "hiddenButtons", ""), ",", " ")   ; toolbar buttons turned off
 minimalPen := IniInt("Bar", "minimalPen", 1)            ; the pen icon in the minimal view
@@ -1173,7 +1174,7 @@ DefaultKbButton(*) {
 ; chosen in the tray menu, Windows voice typing (Win+H).
 DictateButton(*) {
     if dictMode = "windows" {
-        EnsureTarget()
+        EnsureTarget(), ForgetHist()      ; what is said next isn't PenBar's to undo
         Out("#h")
         return
     }
@@ -1187,6 +1188,7 @@ DictationOn() => FileExist(DICT_FLAG) != ""
 
 StartDictation() {
     global dictPid
+    try FileDelete(DICT_FLAG ".error")
     if !dictPid || !ProcessExist(dictPid) {
         if A_IsCompiled {
             try {                         ; FileInstall starts its line so Ahk2Exe bundles the file
@@ -1199,13 +1201,30 @@ StartDictation() {
         Run('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' script '" "' DICT_FLAG '" ' ProcessExist(), , "Hide", &dictPid)
     }
     try FileAppend("", DICT_FLAG)
-    EnsureTarget()
+    EnsureTarget(), ForgetHist()
     UpdateBarStates()
+    SetTimer(WatchDictation, 400)
+}
+
+; While dictation is on: has its helper stopped by itself? Then say why
+; instead of leaving the button lit with nothing listening.
+WatchDictation() {
+    if !DictationOn()
+        return SetTimer(WatchDictation, 0)
+    if ProcessExist(dictPid)
+        return
+    reason := ""
+    try reason := FileRead(DICT_FLAG ".error")
+    StopDictation()
+    TrayTip(DictationProblem(reason), "PenBar can't dictate")      ; lib\Util.ahk
 }
 
 StopDictation(quit := false) {
     global dictPid
+    if DictationOn() && !quit
+        ForgetHist()                      ; the last text in the app is what was said
     try FileDelete(DICT_FLAG)
+    SetTimer(WatchDictation, 0)
     if quit && dictPid
         try ProcessClose(dictPid)
     if !quit
@@ -2821,6 +2840,8 @@ RecordCaret() {
 ; same window, no physical typing since, no tap in the app (TapHookProc; many
 ; apps don't say where their cursor is) and the text cursor has not moved.
 HistValid() {
+    if DictationOn()                            ; what is said lands after what PenBar typed
+        return false
     if outHook                                  ; under test: the test's text box never moves
         return histWin != 0
     if !histWin || WinExist("A") != histWin

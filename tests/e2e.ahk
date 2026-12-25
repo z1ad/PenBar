@@ -1085,6 +1085,14 @@ TestDictation() {
     StopDictation(true)
     Sleep(300)
     Ok("the helper is closed with PenBar", !ProcessExist(pid))
+    InsertText("before")
+    StartDictation()
+    ED.text .= "spoken "                             ; typed by the helper, not by PenBar
+    SmartUndo()
+    Check("Undo while dictating never deletes by itself", ED.text "|" Sent("^z"), "before spoken |1")
+    ProcessClose(dictPid), ProcessWaitClose(dictPid, 3)
+    WatchDictation()
+    Ok("the helper stopped by itself: Dictate is off", !DictationOn() && !BarItem("mic").active)
     SetDictMode("windows")
     SetBarState("tiny", false)
 }
