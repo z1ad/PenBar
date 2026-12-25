@@ -329,6 +329,7 @@ E2ERun() {
     Section("settings window", TestSettingsWindow)
     Section("customise", TestCustomise)
     Section("look and idle", TestLook)
+    Section("per app", TestProfiles)
     Section("custom keys", TestCustomKeys)
     Section("shortcut for the pad (settings)", TestPadHotkey)
     Section("export, import, reset", TestExportImport)
@@ -1719,6 +1720,48 @@ FormFields(g) {                                      ; the form's edits, drop-do
         }
     return f
 }
+TestProfiles() {
+    global e2eExpectDialog, activeExe
+    Shown() => DllCall("IsWindowVisible", "ptr", bar.Hwnd)
+    SetTimer(TrackActive, 0)                         ; this test says which app is in front
+    HidePad(), SetBarState("full", false), ShowSettings()
+    ShowProfiles(), Tap(CtrlByText(profilesGui, "Add..."))
+    e2eExpectDialog := "Pick an app"
+    Tap(CtrlByText(profileForm, "Save"))
+    Check("no app picked", e2eExpectDialog, "seen")
+    e2eExpectDialog := ""
+    f := FormFields(profileForm), f.combo.Text := "OneNote"
+    Toggle(CtrlByText(profileForm, "Show just these buttons in this app:"))
+    for c in profileForm
+        if c.Type = "ListView"
+            lv := c
+    loop lv.GetCount()
+        lv.Modify(A_Index, A_Index = 1 || A_Index = 3 ? "Check" : "-Check")
+    Tap(CtrlByText(profileForm, "Save"))
+    Check("saved", IniGet("Profiles", "p1"), "onenote.exe|0|usual|write,undo")
+    Tap(CtrlByText(profilesGui, "Add..."))
+    f := FormFields(profileForm), f.combo.Text := "C:\x\video.exe"
+    Tap(CtrlByText(profileForm, "Hide the toolbar in this app")), CtrlByText(profileForm, "Hide the toolbar in this app").Value := 1
+    Choose(DdlWith(profileForm, "Never"), 3)
+    Tap(CtrlByText(profileForm, "Save"))
+    Check("and another", IniGet("Profiles", "p2"), "video.exe|1|never|*")
+    CloseSettings()
+    Check("read back", LoadProfiles().Length, 2)
+    UseProfile(ProfileFor(profiles, "onenote.exe"))
+    Ok("own buttons: Write and Undo", extra[1].icon.Visible && extra[3].icon.Visible && !extra[2].icon.Visible && !extra[5].icon.Visible)
+    Check("nothing overlaps", BarLayoutProblems(), "")
+    UseProfile(ProfileFor(profiles, "video.exe"))
+    Ok("toolbar hidden", !Shown())
+    ShowPad(), HidePad(), SetBarState("tiny", false), SetBarState("full", false)
+    Ok("and it stays hidden", !Shown())
+    Ok("no pad on tap", !TapOptions().autoOpen)
+    UseProfile(0)
+    Ok("another app: all back", Shown() && extra[5].icon.Visible && TapOptions().autoOpen = autoOpen)
+    ShowProfiles(1), RemoveProfile(1), RemoveProfile(1)
+    Check("removed", profiles.Length "|" IniGet("Profiles", "p1"), "0|")
+    CloseProfiles(), SetBarState("tiny", false), SetTimer(TrackActive, 200)
+}
+
 TestPadHotkey() {
     global e2eExpectDialog
     ShowSettings(), HidePad()

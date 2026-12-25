@@ -12,7 +12,7 @@ StartIdle() {
 IdleCheck() {
     if BarInUse()
         return BarAwake()
-    if A_TickCount - barIdleTick < IDLE_MS
+    if A_TickCount - barIdleTick < IDLE_MS || BarOff()
         return
     if barAutoHide && mode != "float"
         TuckBar()
@@ -40,7 +40,7 @@ BarAwake() {
     }
     if barTucked {
         barTucked := false
-        barTab.Hide(), bar.Show("NA")
+        barTab.Hide(), ShowBar()
         RaiseOnTop()
     }
 }

@@ -29,6 +29,7 @@
 #Include lib\Theme.ahk
 #Include lib\Layout.ahk
 #Include lib\Actions.ahk
+#Include lib\Profiles.ahk
 
 ;@Ahk2Exe-SetName PenBar
 ;@Ahk2Exe-SetProductName PenBar
@@ -223,6 +224,7 @@ barAll := [], barExpPos := Map(), barMinPos := Map(), barExpSize := [0, 0], barM
 barTinyPos := Map(), barTinySize := [0, 0],
 TIPS := Map(), tipHwnd := 0, padCwL := 0, resizeGhost := 0, barGrip := 0, barLabel := 0,
 miniPen := 0, miniKbd := 0, miniMic := 0, winKbOn := false,
+profiles := LoadProfiles(), activeProfile := 0, activeExe := "", profilesGui := 0, profilesList := 0, profileForm := 0,   ; ui\Profiles.ahk
 barIdleTick := 0, barFaded := false, barTucked := false, barTab := 0,       ; ui\Idle.ahk
 vAnchorBottom := false, hAnchorRight := false, palmBtn := 0, inputPane := 0, penIsTouch := false
 padUndoBtn := 0, padRedoBtn := 0, dictPid := 0, kbShownDown := 0, resizeBtn := 0, padChL := 0, padPrevState := "tiny"
@@ -580,6 +582,11 @@ MeasureText(text) {
 
 ; The bar is laid out by hand so it can be: horizontal or vertical, with labels
 ; (full or short words, whatever fits) or as a thin strip of icons.
+; Show the bar where it is (opt: a new place or size), unless this app hides it.
+ShowBar(opt := "") => bar.Show((BarOff() ? "Hide " : "NA ") opt)
+BarOff() => activeProfile && activeProfile.hide
+OnToolbar(id, usual) => ShownWith(activeProfile, id, usual)       ; lib\Profiles.ahk: this app may have its own buttons
+
 BuildBar() {
     BarAwake()
     global bar, extra, writeBtn, kbBtn, winBtn, dockBtn, labelsBtn, collapseBtn, barGrip, miniPen, miniKbd, miniMic
@@ -603,16 +610,16 @@ BuildBar() {
     ; is shortened with "…" so the bar still fits.
     shown := Map(), lw := Map()                          ; by id: is it on the toolbar, how wide is its label
     for it in BAR_ITEMS
-        shown[it[1]] := !InArray(barHidden, it[1]), lw[it[1]] := barLabels ? MeasureText(it[2]) + 6 : 0
+        shown[it[1]] := OnToolbar(it[1], !InArray(barHidden, it[1])), lw[it[1]] := barLabels ? MeasureText(it[2]) + 6 : 0
     barApps := []                                        ; app buttons ticked in Settings > Apps, found on this PC
     showApps := !InArray(barHidden, "apps")              ; Settings > Toolbar can hide them as a group
     for app in apps {
-        if !app.on || !AppAvailable(r := AppLaunchInfo(app))
+        if !OnToolbar(app.id, app.on) || !AppAvailable(r := AppLaunchInfo(app))
             continue
         barApps.Push({app: app, target: r[1]})
-        shown[app.id] := showApps, lw[app.id] := barLabels ? MeasureText(app.name) + 6 : 0
+        shown[app.id] := OnToolbar(app.id, showApps), lw[app.id] := barLabels ? MeasureText(app.name) + 6 : 0
     }
-    shown["add"] := appAddBtn, lw["add"] := barLabels ? MeasureText("Add app") + 6 : 0
+    shown["add"] := OnToolbar("add", appAddBtn), lw["add"] := barLabels ? MeasureText("Add app") + 6 : 0
     vis := VisibleButtons(CurrentOrder(), shown)         ; [id, starts a new group], in order (lib\Layout.ahk)
     if barLabels && !vertical {
         wa := WorkArea()
@@ -669,7 +676,7 @@ BuildBar() {
         Tip(b, act ? a.app.name " (" ActionHint(act) ")" : "Open " a.app.name), appBtns.Push(b), btnById[a.app.id] := b
     }
     addBtn := 0                                          ; +: pick an app without opening Settings
-    if appAddBtn || InArray(tinyItems, "add") {
+    if shown["add"] || InArray(tinyItems, "add") {
         addBtn := MakeButton(bar, "add", barLabels ? "Add app" : "", "x0 y0", lw["add"], (*) => ShowAddApp())
         if addBtn.label
             addBtn.label.Opt("+0x4000")
@@ -848,7 +855,7 @@ BuildBar() {
     ApplyBarLayout()
     bar.Show("Hide " BarSizeOpt())
     BarTarget(&x, &y)
-    bar.Show("NA x" x " y" y)
+    ShowBar("x" x " y" y)
     UpdateArrow()
     UpdateBarStates()
     RedrawBar()
@@ -863,7 +870,7 @@ CurrentOrder() {
     for it in BAR_ITEMS
         items.Push([it[1], it[5]])
     for a in apps
-        if a.on
+        if OnToolbar(a.id, a.on)
             ids.Push(a.id)
     return ToolbarOrder(barOrder, items, ids)            ; lib\Layout.ahk
 }
@@ -1089,7 +1096,7 @@ SetBarState(state, remember := true) {
     if remember && barTinyPref != (state = "tiny")
         barTinyPref := (state = "tiny"), IniWrite(barTinyPref, iniFile, "Bar", "tiny")
     ApplyBarLayout()
-    bar.Show("NA " BarSizeOpt())
+    ShowBar(BarSizeOpt())
     WinGetPos(, , &nw, &nh, bar)
     if IsVertical() && vAnchorBottom
         WinMove(, oy + oh - nh, , , bar)
@@ -3055,8 +3062,10 @@ TrackActive() {
     global lastWin
     try {
         h := WinExist("A")
-        if h && h != bar.Hwnd && !(pad && h = pad.Hwnd) && WinGetClass(h) != "Shell_TrayWnd"
-            lastWin := h
+        if !h || h = bar.Hwnd || (pad && h = pad.Hwnd) || WinGetClass(h) = "Shell_TrayWnd" || h = lastWin
+            return
+        lastWin := h
+        AppChanged(h)                                ; ui\Profiles.ahk
     }
 }
 
@@ -3180,7 +3189,7 @@ OwnWindowAt(x, y) {
 TabletMode() => DllCall("GetSystemMetrics", "int", 0x2003) = 0
 
 ; The decisions themselves are in lib\TapRules.ahk (covered by tests\run-tests.ahk).
-TapOptions() => {autoOpen: autoOpen, openOnClick: openOnClick, tabletOnly: tabletOnly, tablet: TabletMode()}
+TapOptions() => TapOptionsWith({autoOpen: autoOpen, openOnClick: openOnClick, tabletOnly: tabletOnly, tablet: TabletMode()}, activeProfile)
 
 OnTapUp(d) {
     global dismissedEl, padFieldSeen
@@ -3605,6 +3614,7 @@ ShowSettings() {
     g.AddButton("xs y+6 w139", "Move up").OnEvent("Click", (*) => AppsMove(-1))
     g.AddButton("x+6 yp w139", "Move down").OnEvent("Click", (*) => AppsMove(1))
     g.AddButton("x+6 yp w140", "Remove").OnEvent("Click", (*) => AppsRemove())
+    g.AddButton("xs y+6 w430", "Settings for one app...").OnEvent("Click", (*) => ShowProfiles())
 
     ; ---- Pad
     tabs.UseTab(4)
@@ -3741,7 +3751,7 @@ PadExtraFn(id) => (c, *) => SetPadExtra(id, c.Value)
 ; Rebuilt each time it opens, so it always matches the tray menu.
 CloseSettings() {
     global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace, settingsLayout, settingsTheme, settingsInk, settingsHotkey
-    CloseAddApp(), CloseArrange(), CloseLetterRows(), CloseMyKeys(), CloseActionForm()
+    CloseAddApp(), CloseArrange(), CloseLetterRows(), CloseMyKeys(), CloseActionForm(), CloseProfiles()
     if settingsGui
         settingsGui.Destroy()
     settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0, settingsHotkey := 0
@@ -4629,3 +4639,4 @@ SaveAll(*) {
 #Include ui\Actions.ahk
 #Include ui\Hotkeys.ahk
 #Include ui\Idle.ahk
+#Include ui\Profiles.ahk

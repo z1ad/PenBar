@@ -19,6 +19,7 @@
 #Include ..\lib\Theme.ahk
 #Include ..\lib\Layout.ahk
 #Include ..\lib\Actions.ahk
+#Include ..\lib\Profiles.ahk
 
 passed := 0, failed := 0, out := ""
 ; a script error must fail the run, not hang it on an error dialog
@@ -529,6 +530,20 @@ Check("and into the bottom", J(TabRect("bottom", {l: 500, t: 990, r: 1500, b: 10
 
 Check("shortcut for every app", HotkeyFor("^!{p}") " " HotkeyFor("{F9}") " " HotkeyFor("+{F2}") " " HotkeyFor("#{Space}"), "$^!p $F9 $+F2 $#Space")
 Check("a key alone, or with Shift, stays on the keyboard", HotkeyFor("{p}") HotkeyFor("+{p}") HotkeyFor("{Enter}") HotkeyFor(""), "")
+
+; ---- settings for one app ---------------------------------------------------------------------------
+p := ParseProfile("C:\Apps\Chrome.EXE|1|always|write, custom1")
+Check("profile read", p.exe "|" p.hide "|" p.pad "|" p.own "|" J(p.buttons), "chrome.exe|1|always|1|write,custom1")
+Check("and written", ProfileString(p), "chrome.exe|1|always|write,custom1")
+Check("usual buttons", ProfileString(ParseProfile("onenote|0|what|*")), "onenote.exe|0|usual|*")
+Check("no buttons at all", ProfileString(ParseProfile("a.exe|0|never|")), "a.exe|0|never|")
+Check("not a profile", ParseProfile("a.exe|0") ParseProfile("|0|usual|*") ParseProfile("a?b|0|usual|*"), "000")
+Check("own buttons only", ShownWith(p, "write", false) ShownWith(p, "undo", true) ShownWith(0, "undo", true) ShownWith(ParseProfile("a|0|usual|*"), "undo", true), "1011")
+o := TapOptionsWith({autoOpen: false, tabletOnly: true, tablet: false, openOnClick: false}, p)
+Check("pad always opens: pen yes, mouse as set", CanAutoOpen("pen", o) CanAutoOpen("mouse", o), "10")
+o := TapOptionsWith({autoOpen: true, tabletOnly: false, tablet: true, openOnClick: true}, ParseProfile("a|0|never|*"))
+Check("pad never opens", CanAutoOpen("pen", o) CanAutoOpen("mouse", o), "00")
+Check("same toolbar", SameToolbar(0, ParseProfile("a|0|never|*")) SameToolbar(0, p) SameToolbar(p, ParseProfile("b|1|usual|write,custom1")), "101")
 
 ; ---- keys and buttons of the user's own (lib\Actions.ahk) -----------------------------------------
 for v in ["plain", " both ends ", "two`nlines", "C:\new\s", "a|b", '"quoted"', "\n"]
