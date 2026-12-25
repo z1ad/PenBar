@@ -49,7 +49,7 @@ KbLayers(layout) => Map(
             "∞","≠","≤", ["send", "{Up}", 1, "↑"], "≥", KB_BACK],
         [["caps", "", 1.75, "Caps"], ["send", "{End}", 1, "End"], ["send", "{PrintScreen}", 1, "PrtSc"], ["send", "{PgDn}", 2, "PgDn"],
             "≈","π","√", ["send", "{Left}", 1, "←"], ["send", "{Down}", 1, "↓"], ["send", "{Right}", 1, "→"], KB_ENTER],
-        [["page", "", 2.25, "2/2"], "“","”","‘","’","†","‡","¶","µ","¬","¦", KB_EMOJI],
+        [["page", "", 1, "2/2"], ["shift", "", 1.25, "Shift"], "“","”","‘","’","†","‡","¶","µ","¬","¦", KB_EMOJI],
         KB_MODROW("abc", "abc")])
 
 ; Small hint in the corner of a key: its Shift symbol, as on a US keyboard.
@@ -58,8 +58,8 @@ KB_HINT := Map("``", "~", "1", "!", "2", "@", "3", "#", "4", "$", "5", "%", "6",
 ; Hold a key for these alternatives (the Shift symbol first, then international
 ; letters and extra punctuation).
 KB_ALTS := Map("``", "~", "1", "!¹½", "2", "@²", "3", "#³", "4", "$€£", "5", "%", "6", "^", "7", "&", "8", "*", "9", "(", "0", ")°",
-    "+", "=±", ",", "<'", ".", ">…", "/", "?", "\", "|", ";", ":'", "a", "àáâäãåāæ", "c", "çćč", "e", "èéêëēėę", "i", "ìíîïīį", "n", "ñń", "o", "òóôöõøōœ",
-    "s", "ßśš", "u", "ùúûüū", "y", "ýÿ", "z", "žźż", "l", "ł", "g", "ğ", "d", "ð",
+    "+", "=±", ",", "<'", ".", ">…", "/", "?", "\", "|", ";", ":'", "a", "àáâäãåāæąă", "c", "çćčċ", "e", "èéêëēėęě", "i", "ìíîïīįı", "n", "ñńňņ", "o", "òóôöõøōœő",
+    "s", "ßśšşș", "u", "ùúûüūůűų", "y", "ýÿ", "z", "žźż", "l", "łľĺļ", "g", "ğģġ", "d", "ðďđ", "r", "řŕ", "t", "ťțţþ", "k", "ķ", "h", "ħ",
     "-", "_–—", "?", "¿", "!", "¡", "$", "€£¥¢", "'", "‘’", '"', "“”«»")
 
 ; Key rectangles for a screen of rows, in a kbW x kbH keyboard (pixels).
@@ -106,11 +106,50 @@ KbKeyRects(rows, kbW, kbH, gap, cornerW) {
     return {keys: out, corner: corner}
 }
 
+; The rows of a screen that show: the letters may do without the number row.
+KbShownRows(rows, layer, numberRow) {
+    if numberRow || layer != "abc"
+        return rows
+    out := rows.Clone(), out.RemoveAt(1)
+    return out
+}
+
+; Without the number row, the first ten letters of the top row get a digit:
+; shown in their corner, typed by holding the key.
+KbAddDigits(keys) {
+    n := 0
+    for kk in keys
+        if kk.k = "char" && n < 10
+            n++, kk.digit := String(Mod(n, 10))
+}
+
+; The keys squeezed into another shape: "split" leaves a gap in the middle for
+; holding a tablet with both hands, "left" and "right" bring every key within
+; reach of one. The space bar of a split keyboard bridges the gap. corner (the
+; resize button's cell) moves along.
+KbShapeKeys(keys, kbW, shape, gap, corner := 0) {
+    if shape = "full"
+        return keys
+    f := shape = "split" ? 0.8 : 0.7
+    FromLeft(x) => Round(x * f)
+    FromRight(x) => Round(kbW - (kbW - x) * f)
+    for kk in keys {
+        mid := (kk.l + kk.r) / 2 < kbW / 2
+        l := shape = "left" || (shape = "split" && mid), r := l
+        if shape = "split" && kk.k = "space"
+            l := true, r := false
+        kk.l := l ? FromLeft(kk.l) : FromRight(kk.l), kk.r := r ? FromLeft(kk.r) : FromRight(kk.r)
+    }
+    if corner && shape != "left"
+        corner.l := FromRight(corner.l), corner.r := FromRight(corner.r)
+    return keys
+}
+
 ; Centres of the letter keys (for swipe typing): letter -> [x, y].
 KbLetterCenters(keys) {
     c := Map()
     for kk in keys
-        if kk.k = "char" && kk.v ~= "^[a-z]$"
+        if kk.k = "char" && StrLen(kk.v) = 1 && (kk.v ~= "^[a-zß]$" || !(StrUpper(kk.v) == StrLower(kk.v)))
             c[kk.v] := [(kk.l + kk.r) / 2, (kk.t + kk.b) / 2]
     return c
 }
@@ -123,37 +162,46 @@ KbKeyAt(keys, p) {
     return 0
 }
 
-; st: {layer, shift (0 off, 1 next key, more = held), caps, fn}.
+; st: {layer, shift (0 off, 1 next key, more = held), caps, fn, clear (Shift +
+; Backspace clears the text box)}.
 ; Letters are capitals when exactly one of Shift / Caps Lock is on.
-KbIsUpper(st) => st.layer = "abc" && (st.caps != (st.shift > 0))
+; auto: PenBar put Shift on for the first letter of a sentence (letters only).
+KbIsUpper(st) => st.layer = "abc" && (st.caps != (st.shift > 0) || (st.HasProp("auto") && st.auto && !st.caps))
+; c as a capital. In Turkish, i and ı each have their own.
+KbCapital(c, turkish := false) => c = "ı" ? (turkish ? "I" : "İ") : turkish && c == "i" ? "İ" : StrUpper(c)
 ; Shift also brings up the symbols on the number / punctuation keys (Shift+2 = @).
 KbIsShifted(key, st) => st.layer = "abc" && st.shift > 0 && key.k = "char" && KB_HINT.Has(key.v)
 KbIsFnKey(key, st) => st.fn && st.layer = "abc" && key.k = "char" && KB_FN_KEYS.Has(key.v)
 
 ; What a key shows.
 KbKeyLabel(key, st) => KbIsFnKey(key, st) ? "F" KB_FN_KEYS[key.v]
-    : key.k = "back" && st.layer = "abc" && st.shift > 0 ? "Clear"
+    : key.k = "back" && st.clear && st.layer = "abc" && st.shift > 0 ? "Clear"
     : KbIsShifted(key, st) ? KB_HINT[key.v]
-    : key.k = "char" && KbIsUpper(st) ? StrUpper(key.lab) : key.lab
+    : key.k = "char" && KbIsUpper(st) ? KbCapital(key.lab, st.turkish) : key.lab
 
 ; The small Shift symbol in its corner ("" for none, or hints off).
-KbKeyHint(key, st, hints) => !hints || KbIsShifted(key, st) ? "" : st.layer = "abc" && key.k = "char" && KB_HINT.Has(key.v) ? KB_HINT[key.v] : ""
+KbKeyHint(key, st, hints) => key.HasProp("digit") && st.layer = "abc" ? key.digit : !hints || KbIsShifted(key, st) ? "" : st.layer = "abc" && key.k = "char" && KB_HINT.Has(key.v) ? KB_HINT[key.v] : ""
 
 ; The character a character key types.
 KbKeyChar(key, st) {
     c := KbIsShifted(key, st) ? KB_HINT[key.v] : key.v
-    return KbIsUpper(st) ? StrUpper(c) : c
+    return KbIsUpper(st) ? KbCapital(c, st.turkish) : c
 }
 
+KbHasAlts(key) => key.HasProp("digit") || KB_ALTS.Has(StrLower(key.v))
+
 ; Hold a key: the plain character first (so a hold that changes nothing still
-; types it), then its alternatives. upper: letters in capitals.
-KbAltChars(v, upper) {
-    if !KB_ALTS.Has(StrLower(v))
+; types it), then its digit if it has one, then its alternatives. upper:
+; letters in capitals.
+KbAltChars(v, upper, digit := "", turkish := false) {
+    if digit = "" && !KB_ALTS.Has(StrLower(v))
         return []
-    up := upper && v ~= "^[a-z]$"
-    chars := [up ? StrUpper(v) : v]
-    loop parse KB_ALTS[StrLower(v)]
-        chars.Push(up ? StrUpper(A_LoopField) : A_LoopField)
+    up := upper && StrUpper(v) !== StrLower(v)
+    chars := [up ? KbCapital(v, turkish) : v]
+    if digit != ""
+        chars.Push(digit)
+    loop parse KB_ALTS.Has(StrLower(v)) ? KB_ALTS[StrLower(v)] : ""
+        chars.Push(up ? KbCapital(A_LoopField, turkish) : A_LoopField)
     return chars
 }
 
@@ -193,4 +241,4 @@ KbShiftTap(shift, caps, lastTap, now) {
 KbModPrefix(mods) => (mods["ctrl"] ? "^" : "") (mods["alt"] ? "!" : "") (mods["win"] ? "#" : "")
 
 ; A character typed on the keyboard continues the word being typed, or ends it.
-KbWordAfter(word, c) => c ~= "^[A-Za-zÀ-ÿ'’]$" ? word c : ""
+KbWordAfter(word, c) => c ~= "^[A-Za-zÀ-ÖØ-öø-žȘșȚț'’]$" ? word c : ""

@@ -6,6 +6,30 @@
 
 DOCK_ORDER := ["right", "bottom", "left", "top"]
 
+; Which of mons (each {l, t, r, b}) the point is on, or else the nearest one.
+MonitorIndexAt(mons, x, y) {
+    best := 1, bestD := -1
+    for i, m in mons {
+        dx := Max(m.l - x, 0, x - (m.r - 1)), dy := Max(m.t - y, 0, y - (m.b - 1))
+        d := dx * dx + dy * dy
+        if bestD < 0 || d < bestD
+            best := i, bestD := d
+    }
+    return best
+}
+
+; The pad after the screen turned or changed size: want is where it was put
+; ({x, y, w, h}) on a work area that was old and is now wa. A pad as wide as
+; the screen stays so, and one at the bottom stays there.
+RefitPad(want, old, wa) {
+    x := want.x, y := want.y, w := want.w, h := want.h
+    if x <= old.l && x + w >= old.r
+        x := wa.l, w := wa.r - wa.l
+    if y + h >= old.b
+        y := wa.b - h
+    return FitRect(x, y, w, h, wa)
+}
+
 ; A position kept fully inside the work area.
 ClampX(x, w, wa) => Max(wa.l, Min(x, wa.r - w))
 ClampY(y, h, wa) => Max(wa.t, Min(y, wa.b - h))
@@ -104,6 +128,32 @@ PadDropRect(mx, my, wa, thr, x, y, w, h) {
     if mx >= wa.r - 1 - thr
         return [wa.r - w, y, w, h]
     return 0
+}
+
+; The pad put at an edge by name, its [x, y, w, h]: the full width along the
+; top or bottom, flush against a side. bar: the bar's rectangle, docked at
+; barMode; at the same edge the pad goes beside it, not over it.
+PadEdgeRect(edge, wa, x, y, w, h, bar, barMode) {
+    d := barMode = edge ? (edge = "left" || edge = "right" ? bar.r - bar.l : bar.b - bar.t) : 0
+    switch edge {
+        case "top":    return [wa.l, wa.t + d, wa.r - wa.l, h]
+        case "bottom": return [wa.l, wa.b - d - h, wa.r - wa.l, h]
+        case "left":   return [wa.l + d, ClampY(y, h, wa), w, h]
+        case "right":  return [wa.r - d - w, ClampY(y, h, wa), w, h]
+    }
+    return [x, y, w, h]
+}
+
+; The tab a docked bar leaves behind when it tucks itself away: [x, y, w, h],
+; against the same edge, in the middle of where the bar was.
+TabRect(mode, bar, thick, long) {
+    cx := (bar.l + bar.r) // 2, cy := (bar.t + bar.b) // 2
+    switch mode {
+        case "left":  return [bar.l, cy - long // 2, thick, long]
+        case "right": return [bar.r - thick, cy - long // 2, thick, long]
+        case "top":   return [cx - long // 2, bar.t, long, thick]
+    }
+    return [cx - long // 2, bar.b - thick, long, thick]
 }
 
 ; A window pulled back fully onto the work area, shrunk if it is too big.

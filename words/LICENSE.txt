@@ -1,0 +1,17 @@
+The word lists in this folder (not ..\words.txt) are licensed under
+Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0):
+https://creativecommons.org/licenses/by-sa/4.0/
+
+They are the 6000 most common words of each language, taken from the data of
+wordfreq 3.1.1 by Robyn Speer (https://github.com/rspeer/wordfreq), which
+builds on Wikipedia, OpenSubtitles, SUBTLEX and other sources; see its README
+for the full list, among them the SUBTLEX word lists by Marc Brysbaert et al.
+(freely available at http://crr.ugent.be/programs-data/subtitle-frequencies).
+German capitals come from german-nouns 1.2.5 by gambolputty
+(https://github.com/gambolputty/german-nouns), compiled from WiktionaryDE,
+also CC BY-SA 4.0.
+
+Changes: numbers, symbols, stray single letters and offensive words were left
+out, German nouns got their capital letter and "ß" was put back.
+
+PenBar itself is under the MIT License.

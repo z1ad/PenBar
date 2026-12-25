@@ -70,3 +70,33 @@ FallbackUndoKeys(undoWord) => undoWord ? "^{Backspace}" : "^z"
 REDO_SHIFT_Z := Map("krita.exe", 1, "photoshop.exe", 1, "illustrator.exe", 1,
                     "figma.exe", 1, "inkscape.exe", 1, "blender.exe", 1, "gimp-2.10.exe", 1)
 RedoKeysFor(process) => REDO_SHIFT_Z.Has(StrLower(process)) ? "^+z" : "^y"
+
+; ---- sentences ---------------------------------------------------------------------
+; The end of the text the steps left in the app.
+HistText(hist) {
+    out := ""
+    loop Min(hist.Length, 8) {
+        e := hist[hist.Length - Min(hist.Length, 8) + A_Index]
+        if e.removed != ""
+            out := SubStr(out, 1, -StrLen(e.removed))
+        out .= e.s
+    }
+    return out
+}
+
+; Does a new sentence start here? After . ! ? and a space, but not after an
+; abbreviation (e.g. / etc. / Dr.) or an initial.
+SENTENCE_NOT := Map()
+for w in ["etc", "vs", "mr", "mrs", "ms", "dr", "prof", "st", "no", "nr", "tel", "ca", "bzw", "usw", "evtl", "ggf", "inkl", "mme", "sr", "sra", "np", "tzn", "bl", "dl", "kl", "approx"]
+    SENTENCE_NOT[w] := 1
+NewSentence(text) {
+    if !RegExMatch(text, "(\S*?)([.!?…]+)[\x22'”’»)\]]*\s+$", &m)
+        return false
+    if m[2] != "."
+        return true
+    return !(InStr(m[1], ".") || StrLen(m[1]) = 1 || SENTENCE_NOT.Has(StrLower(m[1])))
+}
+
+; Space tapped again: the spaces that ". " takes the place of, or "" when the
+; text before them isn't a word.
+DoubleSpace(text) => RegExMatch(text, "[^\s.,;:!?…\-–(\[{/\\]( {1,2})$", &m) ? m[1] : ""

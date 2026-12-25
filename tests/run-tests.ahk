@@ -17,6 +17,9 @@
 #Include ..\lib\Dock.ahk
 #Include ..\lib\Keyboard.ahk
 #Include ..\lib\Theme.ahk
+#Include ..\lib\Layout.ahk
+#Include ..\lib\Actions.ahk
+#Include ..\lib\Profiles.ahk
 
 passed := 0, failed := 0, out := ""
 ; a script error must fail the run, not hang it on an error dialog
@@ -94,6 +97,8 @@ for kind in ["pen", "touch"]
 Check("small movement is a tap", TapGesture(5, -4, 1), "tap")
 Check("tap threshold scales with DPI", TapGesture(15, 0, 1.5), "tap")
 Check("a quick straight pen stroke is just a drag (no pen swipes)", TapGesture(120, 10, 1), "drag")
+Check("pen, finger, palm write", MayWrite("pen", false, false) MayWrite("touch", false, false) MayWrite("touch", false, true), "110")
+Check("with pen only", MayWrite("pen", true, false) MayWrite("touch", true, false) MayWrite("touch", true, true), "100")
 Check("a drag on a text field does nothing", TapAction("drag", "pen", true, State(false), Opts()), "none")
 Check("a drag never asks UI Automation", NeedsFocusCheck("drag", "pen", true, Opts()), false)
 Check("a drag never hides the pad", TapAction("drag", "pen", false, State(true, true), Opts()), "none")
@@ -111,7 +116,7 @@ for l in KB_LAYOUT_LIST {
     letters := ""
     loop 3 {
         row := KbLetterRow(l[1], A_Index)
-        Check(l[1] " row " A_Index " has ten keys", row.Length, 10)
+        Check(l[1] " row " A_Index " has 4 to 13 keys", row.Length >= 4 && row.Length <= 13, true)
         for ch in row
             if ch ~= "^[a-z]$"
                 letters .= ch
@@ -209,7 +214,7 @@ Check("old names still load: darkgreen", ThemeId("darkgreen"), "green")
 names := ""
 for t in THEME_LIST
     names .= t[2] ","
-Check("theme names", names, "Match Windows (default),Dark,Light,Blue,Green,Purple,Pink,Orange,Yellow,Silver,Black,")
+Check("theme names", names, "Match Windows (default),Dark,Light,Blue,Green,Purple,Pink,Orange,Yellow,Silver,Black,My own colours,")
 bad := ""
 for id, c in THEMES {                          ; icons and text stand out on every theme
     if Abs(Lum(c.fg) - Lum(c.btn)) < 90 || Abs(Lum(c.fg) - Lum(c.key)) < 90 || Abs(Lum(c.ink) - Lum(c.pad)) < 90
@@ -259,7 +264,7 @@ Check("an unknown theme falls back to Match Windows", ThemeId("tartan"), "system
 Check("light theme: dark ink and text", THEMES["light"].ink THEMES["light"].fg, "1A1A1A1A1A1A")
 Check("RGB to GDI's BGR", Format("{:06X}", ThemeBGR("0F6CBD")), "BD6C0F")
 
-st(layer := "abc", shift := 0, caps := 0, fn := 0) => {layer: layer, shift: shift, caps: caps, fn: fn}
+st(layer := "abc", shift := 0, caps := 0, fn := 0, clear := 0) => {layer: layer, shift: shift, caps: caps, fn: fn, clear: clear, turkish: false}
 J(arr) {                                           ; a list as "a,b,c" (for comparing)
     s := ""
     for v in arr
@@ -319,6 +324,34 @@ Check("completion puts the apostrophe back", J(Completions(words, "do", 3)), "do
 Check("typing an apostrophe still completes", J(Completions(words, "don'", 3)), "don't")
 Check("nothing typed: no completions", Completions(words, "", 3).Length, 0)
 Check("no word matches", Completions(words, "xyz", 3).Length, 0)
+; other languages
+fr := ["été", "école", "c'est", "élève", "Été"], frk := []
+for w in fr
+    frk.Push(WordKey(w))
+Check("word keys", J(frk) " " WordKey("Straße") WordKey("ŁÓDŹ"), "ete,ecole,cest,eleve,ete strasselodz")
+Check("accents may be left out", J(Completions(fr, "ec", 3, frk, "fr")) " " J(Completions(fr, "ete", 1, frk, "fr")), "école été")
+Check("or typed", J(Completions(fr, "él", 3, frk, "fr")) " " J(Completions(fr, "èl", 3, frk, "fr")), "élève ")
+Check("a capital with an accent", J(Completions(fr, "Éc", 3, frk, "fr")), "École")
+Check("apostrophes put in", J(Completions(fr, "ces", 3, frk, "fr")), "c'est")
+Check("English spellings stay English", DisplayWord("id", false, "sv") DisplayWord("ilk", true, "tr"), "idİlk")
+Check("the language of Windows", LanguageFor("auto", 0x80C) LanguageFor("auto", 0x814) LanguageFor("auto", 0x411) LanguageFor("de", 0x409) LanguageFor("xx", 0x416), "frnbendept")
+; words of the user's own
+cnt := Map()
+Check("learned the third time", CountWord(cnt, "Zoltar") CountWord(cnt, "Zoltar") "|" CountWord(cnt, "Zoltar"), "|Zoltar")
+Check("seen without a capital: that's how it is written", CountWord(cnt, "Floof") CountWord(cnt, "floof") CountWord(cnt, "Floof"), "floof")
+Check("not short ones", CountWord(cnt, "zq") CountWord(cnt, "zq") CountWord(cnt, "zq") cnt.Count, "0")
+; sentences
+Yes(l) {
+    out := ""
+    for t in l
+        out .= NewSentence(t) ? 1 : 0
+    return out
+}
+Check("a new sentence", Yes(["Done. ", "What? ", "Oh! ", "Wait... ", "He said `"no.`" ", "In 2020. "]), "111111")
+Check("not a new sentence", Yes(["Done.", "a, ", "e.g. ", "etc. ", "J. ", "Dr. ", "hello ", ""]), "00000000")
+Check("text left by the steps", HistText([{s: "hello ", removed: ""}, {s: ". ", removed: " "}]), "hello. ")
+Check("two spaces after a word", DoubleSpace("word ") "|" DoubleSpace("word  ") "|" DoubleSpace("done. ") "|" DoubleSpace("a - ") "|" DoubleSpace(" "), " |  |||")
+
 Check("I is a capital", DisplayWord("i"), "I")
 Check("days are capitals", DisplayWord("monday"), "Monday")
 Check("capital first letter", DisplayWord("hello", true), "Hello")
@@ -337,7 +370,8 @@ cen := KbLetterCenters(qk.keys)
 Check("every letter has a centre", cen.Count, 26)
 Check("word path through its letters", Round(WordPath("to", cen)[1][1]) "," Round(WordPath("to", cen)[24][1]), Round(cen["t"][1]) "," Round(cen["o"][1]))
 Check("double letters count once", Round(WordPath("too", cen)[24][1]), Round(cen["o"][1]))
-Check("word with a key not on the keyboard", WordPath("café", cen), 0)
+Check("word with a key not on the keyboard", WordPath("r2d2", cen), 0)
+Check("an accent without a key of its own: the plain letter", Round(WordPath("Café", cen)[24][1]), Round(cen["e"][1]))
 SwipeAlong(w) {                                     ; a swipe through the centres of a word's letters
     pts := []
     loop parse w {
@@ -363,6 +397,9 @@ Check("ideal swipes are kept for next time", cache.Has("the"), true)
 Check("a swipe must start near the word's first letter", InArray(SwipeRank(SwipeAlong("ok"), swipeWords, cen, ku, cache), "the"), false)
 Check("a dot is not a swipe", SwipeRank([[100, 100]], swipeWords, cen, ku, cache).Length, 0)
 Check("no keyboard: no guesses", SwipeRank(SwipeAlong("the"), swipeWords, Map(), ku, cache).Length, 0)
+
+Check("dictation: no microphone", InStr(DictationProblem("microphone`r`n"), "No microphone") = 1, true)
+Check("dictation: any other reason", InStr(DictationProblem(""), "Offline dictation stopped") = 1, true)
 
 ; ---- word-by-word undo (lib\History.ahk) ------------------------------------------------
 h := []
@@ -448,6 +485,125 @@ Check("pad dropped in the middle", PadDropRect(900, 500, wa, 40, 100, 200, 800, 
 Check("pad pulled back on screen", J(FitRect(1500, 900, 800, 400, wa)), "1120,640,800,400")
 Check("too-big pad shrinks to the screen", J(FitRect(-10, -10, 3000, 2000, wa)), "0,0,1920,1040")
 
+mons := [{l: 0, t: 0, r: 1920, b: 1080}, {l: 1920, t: 0, r: 3840, b: 1080}, {l: 0, t: -1080, r: 1920, b: 0}]
+Check("a point on the second monitor", MonitorIndexAt(mons, 2000, 500), 2)
+Check("a point on the monitor above", MonitorIndexAt(mons, 500, -5), 3)
+Check("off every monitor: the nearest", MonitorIndexAt(mons, 5000, 500), 2)
+tall := {l: 0, t: 0, r: 1080, b: 1880}
+Check("screen turned: a full-width pad stays full width, at the bottom", J(RefitPad({x: 0, y: 640, w: 1920, h: 400}, wa, tall)), "0,1480,1080,400")
+Check("screen turned: another pad is kept on screen", J(RefitPad({x: 1000, y: 100, w: 800, h: 400}, wa, tall)), "280,100,800,400")
+Check("nothing changed: nothing moves", J(RefitPad({x: 100, y: 200, w: 800, h: 400}, wa, wa)), "100,200,800,400")
+
+bb := {l: 500, t: 990, r: 1500, b: 1040}
+Check("pad opened along the bottom, above the bar docked there", J(PadEdgeRect("bottom", wa, 9, 9, 800, 400, bb, "bottom")), "0,590,1920,400")
+Check("pad opened along the bottom, the bar elsewhere", J(PadEdgeRect("bottom", wa, 9, 9, 800, 400, bb, "top")), "0,640,1920,400")
+Check("pad opened at the right", J(PadEdgeRect("right", wa, 9, 900, 800, 400, bb, "float")), "1120,640,800,400")
+for side in ["bottomleft", "bottomcenter", "bottomright", "left", "right"] {
+    bad := "", taken := [[600 - 34, 300 - 44]]        ; the resize button
+    loop 4 {
+        p := PadKeyButtonPos(side, A_Index, 4, 600, 300, 30, 40)
+        for q in taken
+            if Abs(p[1] - q[1]) < 30 && Abs(p[2] - q[2]) < 40
+                bad .= " " A_Index
+        if p[1] < 0 || p[2] < 48 || p[1] + 30 > 600 || p[2] + 40 > 300
+            bad .= " out" A_Index
+        taken.Push(p)
+    }
+    Check("key buttons " side ": on the pad, none covered", bad, "")
+}
+
+; ---- the toolbar's order (lib\Layout.ahk) ------------------------------------------------------
+its := [["write", 1], ["mic", 0], ["copy", 1], ["paste", 0]]
+Check("standard order", J(ToolbarOrder([], its, ["a1", "a2"])), "write,mic,-,copy,paste,-,a1,a2,add")
+Check("no apps", J(ToolbarOrder([], its, [])), "write,mic,-,copy,paste,-,add")
+Check("an order of your own", J(ToolbarOrder(["paste", "-", "a1", "write", "mic", "copy", "add"], its, ["a1"])), "paste,-,a1,write,mic,copy,add")
+Check("a new app goes after the other apps", J(ToolbarOrder(["a1", "write", "mic", "copy", "paste", "add"], its, ["a1", "a2"])), "a1,a2,write,mic,copy,paste,add")
+Check("a new button goes at the end", J(ToolbarOrder(["copy", "write", "mic", "add"], its, [])), "copy,write,mic,add,paste")
+Check("unknown and repeated buttons are ignored", J(ToolbarOrder(["copy", "gone", "copy", "write", "mic", "paste", "add"], its, [])), "copy,write,mic,paste,add")
+Check("gaps are tidied", J(TidyGaps(["-", "a", "-", "-", "b", "-"])), "a,-,b")
+vb := VisibleButtons(["a", "-", "b", "-", "c", "d"], Map("a", 1, "b", 0, "c", 1, "d", 1))
+Check("a hidden button leaves one gap", vb.Length "|" vb[2][1] vb[2][2] "|" vb[3][1] vb[3][2], "3|c1|d0")
+Check("no gap before the first", VisibleButtons(["a", "-", "b"], Map("a", 0, "b", 1))[1][2], false)
+Check("apps moved in the Apps tab swap places", J(ReorderApps(["a1", "copy", "a2", "write"], ["a2", "a1"])), "a2,copy,a1,write")
+Check("move an entry up", J(MoveEntry(["a", "b", "c"], 2, -1)), "b,a,c")
+Check("not past the end", J(MoveEntry(["a", "b", "c"], 3, 1)), "a,b,c")
+ps := Map("x", [4, 4, 30], "y", [37, 4, 30], "set", [77, 4, 30], "grip", [110, 4, 30])
+ControlsFirst(ps, ["set", "grip"], false, 40, 4, 10)
+Check("controls first: move outermost, then the buttons", ps["grip"][1] "," ps["set"][1] "," ps["x"][1] "," ps["y"][1], "4,37,77,110")
+
+; ---- colours and sizes of the user's own -----------------------------------------------------------
+bad := ""
+for back in ["000000", "FFFFFF", "808080", "FF0000", "00FF00", "0000FF", "FFFF00", "7F3FBF", "1F3A4D", "767676", "E07A1F"]
+    for accent in ["000000", "FFFFFF", "E07A1F", "2F80ED"] {
+        t := CustomTheme(back, accent)
+        for part in ["bg", "btn", "key", "keyDark", "popup"]
+            if Contrast(t.fg, t.%part%) < 4.4
+                bad .= back " " part " "
+        if Contrast(t.fg, t.active) < 3
+            bad .= back "/" accent " active "
+        for name in THEMES["dark"].OwnProps()
+            if !t.HasProp(name) || !IsColor(t.%name%)
+                bad .= name " "
+    }
+Check("any colours picked: text can be read on every part", bad, "")
+Check("black on white", Round(Contrast("000000", "FFFFFF")), 21)
+Check("mixing colours", MixColors("000000", "FFFFFF", 0.5), "808080")
+Check("a colour from a hand-edited file", ColorOr("red", "112233") ColorOr("aabbcc", ""), "112233AABBCC")
+z := ScaledSize({w: 30, h: 40, font: 12}, 150)
+Check("bigger buttons", z.w "x" z.h " " z.font, "45x60 18")
+z := ScaledSize({w: 22, h: 28, font: 9}, 60)
+Check("never too small to tap", z.w "x" z.h " " z.font, "18x22 7")
+Check("taller keys", PadKbHeight(500, 1000, false, 96, 1.5), 270)
+Check("tab of a bar tucked into the right edge", J(TabRect("right", {l: 1870, t: 300, r: 1920, b: 700}, 12, 90)), "1908,455,12,90")
+Check("and into the bottom", J(TabRect("bottom", {l: 500, t: 990, r: 1500, b: 1040}, 12, 90)), "955,1028,90,12")
+
+Check("shortcut for every app", HotkeyFor("^!{p}") " " HotkeyFor("{F9}") " " HotkeyFor("+{F2}") " " HotkeyFor("#{Space}"), "$^!p $F9 $+F2 $#Space")
+Check("a key alone, or with Shift, stays on the keyboard", HotkeyFor("{p}") HotkeyFor("+{p}") HotkeyFor("{Enter}") HotkeyFor(""), "")
+
+; ---- settings for one app ---------------------------------------------------------------------------
+p := ParseProfile("C:\Apps\Chrome.EXE|1|always|write, custom1")
+Check("profile read", p.exe "|" p.hide "|" p.pad "|" p.own "|" J(p.buttons), "chrome.exe|1|always|1|write,custom1")
+Check("and written", ProfileString(p), "chrome.exe|1|always|write,custom1")
+Check("usual buttons", ProfileString(ParseProfile("onenote|0|what|*")), "onenote.exe|0|usual|*")
+Check("no buttons at all", ProfileString(ParseProfile("a.exe|0|never|")), "a.exe|0|never|")
+Check("not a profile", ParseProfile("a.exe|0") ParseProfile("|0|usual|*") ParseProfile("a?b|0|usual|*"), "000")
+Check("own buttons only", ShownWith(p, "write", false) ShownWith(p, "undo", true) ShownWith(0, "undo", true) ShownWith(ParseProfile("a|0|usual|*"), "undo", true), "1011")
+o := TapOptionsWith({autoOpen: false, tabletOnly: true, tablet: false, openOnClick: false}, p)
+Check("pad always opens: pen yes, mouse as set", CanAutoOpen("pen", o) CanAutoOpen("mouse", o), "10")
+o := TapOptionsWith({autoOpen: true, tabletOnly: false, tablet: true, openOnClick: true}, ParseProfile("a|0|never|*"))
+Check("pad never opens", CanAutoOpen("pen", o) CanAutoOpen("mouse", o), "00")
+Check("same toolbar", SameToolbar(0, ParseProfile("a|0|never|*")) SameToolbar(0, p) SameToolbar(p, ParseProfile("b|1|usual|write,custom1")), "101")
+
+; ---- keys and buttons of the user's own (lib\Actions.ahk) -----------------------------------------
+for v in ["plain", " both ends ", "two`nlines", "C:\new\s", "a|b", '"quoted"', "\n"]
+    Check("kept in the settings file: " EncodeValue(v), DecodeValue(EncodeValue(v)), v)
+Check("one line in the file", InStr(EncodeValue("a`r`nb"), "`n"), 0)
+sk := {ctrl: 1, shift: 1, alt: 0, win: 0, key: "S"}
+Check("a shortcut", ShortcutKeys(sk), "^+{s}")
+Check("its name", ShortcutName("^+{s}"), "Ctrl+Shift+S")
+Check("read back", (o := ParseShortcut("#!{F5}"), o.win o.alt o.ctrl o.key), "110F5")
+Check("a brace is a key too", ShortcutName(ShortcutKeys({ctrl: 1, shift: 0, alt: 0, win: 0, key: "}"})), "Ctrl+}")
+Check("not a key", ShortcutKeys({ctrl: 1, shift: 0, alt: 0, win: 0, key: "hello"}), "")
+Check("an unreadable shortcut", ParseShortcut("^s and more").key, "")
+Check("website: https added", WebAddress("example.com/a?b=1"), "https://example.com/a?b=1")
+Check("website: as typed", WebAddress("http://example.com"), "http://example.com")
+Check("website: with a port", WebAddress("localhost:8080"), "https://localhost:8080")
+for v in ["", "file:///c:/x.exe", "C:\x.exe", "javascript:alert(1)", 'example.com" /x', "notepad"]
+    Check("not a website: " v, WebAddress(v), "")
+Check("name from a website", ActionName({kind: "web", value: "https://www.example.com/page"}), "example.com")
+Check("name from a long text", ActionName({kind: "text", value: "Best regards, Sam"}), "Best regard…")
+ke := ParseKeyEntry(KeyEntryString({kind: "text", label: "a|b", value: "x|y`nz"}))
+Check("a key entry read back", ke.label "," ke.value, "a/b,x|y`nz")
+Check("a broken key entry is ignored", (ParseKeyEntry("text|a") ? 1 : 0) (ParseKeyEntry("evil|a|b") ? 1 : 0) (ParseKeyEntry("keys|a|") ? 1 : 0), "000")
+km := ApplyKeyMap(KbLayers("qwerty")["sym"], Map("1_2", {kind: "text", label: "", value: "É"}, "2_2", {kind: "web", label: "", value: "https://example.com"}, "1_1", {kind: "text", label: "", value: "x"}, "2_1", {kind: "text", label: "", value: "y"}))
+Check("a changed key: one character", km[1][2][1] km[1][2][2], "charé")
+Check("a changed key: an action", km[2][2][1] km[2][2][4], "actexample.com")
+Check("Esc can change, Tab can't", km[1][1][2] km[2][1][1], "xtab")
+Check("the letters' keys belong to a layout", KeyMapScreen("abc", "azerty") KeyMapScreen("sym", "azerty"), "abc_azertysym")
+Check("a button of your own", (b := ButtonAction("keys:save", "^{s}"), b.kind b.icon b.value), "keyssave^{s}")
+Check("an app isn't one", ButtonAction("shell:AppsFolder\x", ""), 0)
+Check("your keys are a shared setting", IsSharedSetting("KeyMap", "abc_qwerty_1_2"), true)
+
 ; ---- keyboard (lib\Keyboard.ahk) ---------------------------------------------------------------
 for layer, rows in KbLayers("qwerty") {
     Check(layer " has 5 rows", rows.Length, 5)
@@ -480,6 +636,42 @@ hit := KbKeyAt(kr.keys, cen["q"])
 Check("the key under a letter's centre", hit.v, "q")
 Check("no key in a gap", KbKeyAt(kr.keys, [1, 1]), 0)
 
+for shape in ["split", "left", "right"] {
+    kr2 := KbKeyRects(KbAbcRows("qwerty"), 1400, 500, 4, 100), bad := ""
+    ks := KbShapeKeys(kr2.keys, 1400, shape, 4, kr2.corner)
+    Check(shape " keyboard: the corner stays free", KbKeyAt(ks, [kr2.corner.l + 1, kr2.corner.t + 5]), 0)
+    for ki, a in ks {
+        if a.l < 0 || a.r > 1400 || a.r <= a.l
+            bad .= a.lab " "
+        for kj, c in ks
+            if kj > ki && a.l < c.r && c.l < a.r && a.t < c.b && c.t < a.b
+                bad .= a.lab "/" c.lab " "
+    }
+    Check(shape " keyboard: keys inside, none overlapping", bad, "")
+    scen := KbLetterCenters(ks)
+    Check(shape " keyboard: swiping still works", SwipeRank(Resample([scen["t"], scen["h"], scen["e"]], 40), ["the", "he"], scen, ks[1].r - ks[1].l, Map())[1], "the")
+    if shape = "split"
+        Check("split: a gap between t and y, bridged by the space bar", scen["y"][1] - scen["t"][1] > 300, true)
+}
+nr := KbShownRows(KbAbcRows("qwerty"), "abc", false)
+Check("no number row: four rows", nr.Length "," nr[1][2], "4,q")
+Check("the symbols keep all theirs", KbShownRows(KbLayers("qwerty")["sym"], "sym", false).Length, 5)
+nk := KbKeyRects(nr, 1400, 500, 4, 100).keys, KbAddDigits(nk)
+Check("the top letters get the digits", nk[2].v nk[2].digit nk[11].v nk[11].digit, "q1p0")
+Check("shown in the corner", KbKeyHint(nk[2], st(), 0), "1")
+Check("and held for", J(KbAltChars("q", true, "1")), "Q,1")
+Check("before the accents", J(KbAltChars("y", false, "6")), "y,6,ý,ÿ")
+for id, rows in KB_LETTER_ROWS
+    Check("layout " id ": every letter once", ParseLetterRows(rows[1] " " rows[2] " " rows[3]).problem, "")
+for l in KB_LAYOUT_LIST
+    Check("layout " l[2] " exists", KB_LETTER_ROWS.Has(l[1]) || l[1] = "custom", true)
+Check("own letters: two rows", InStr(ParseLetterRows("qwertyuiop asdfghjkl").problem, "all three") > 0, true)
+Check("own letters: one missing", ParseLetterRows("qwertyuiop asdfghjkl zxcvbn").problem, "These letters are missing: m ")
+Check("own letters: one twice", ParseLetterRows("qwertyuiopq asdfghjkl zxcvbnm").problem, "These keys are there twice: q ")
+Check("own letters in capitals are fine", ParseLetterRows("QWERTYUIOP asdfghjkl zxcvbnm").rows[1], "qwertyuiop")
+tr := st(, 1), tr.turkish := true
+Check("Turkish: Shift + i and ı", KbKeyChar({k: "char", v: "i"}, tr) KbKeyChar({k: "char", v: "ı"}, tr), "İI")
+
 kq := {k: "char", v: "q", lab: "q"}, k2 := {k: "char", v: "2", lab: "2"}, kb := {k: "back", v: "", lab: "⌫"}
 Check("lower case", KbKeyLabel(kq, st()), "q")
 Check("Shift: capital", KbKeyLabel(kq, st(, 1)), "Q")
@@ -487,7 +679,8 @@ Check("Caps Lock: capital", KbKeyLabel(kq, st(, 0, 1)), "Q")
 Check("Shift and Caps Lock: lower case", KbKeyLabel(kq, st(, 1, 1)), "q")
 Check("Shift on a number shows its symbol", KbKeyLabel(k2, st(, 1)), "@")
 Check("Fn on a number shows its F key", KbKeyLabel(k2, st(, , , 1)), "F2")
-Check("Shift + Backspace clears", KbKeyLabel(kb, st(, 1)), "Clear")
+Check("Shift + Backspace is Backspace", KbKeyLabel(kb, st(, 1)), "⌫")
+Check("unless it is set to clear", KbKeyLabel(kb, st(, 1, , , 1)), "Clear")
 Check("symbols screen ignores Shift", KbKeyLabel(kq, st("sym", 1)), "q")
 Check("hint on a number key", KbKeyHint(k2, st(), 1), "@")
 Check("no hint with Shift (the key shows it)", KbKeyHint(k2, st(, 1), 1), "")
@@ -495,7 +688,20 @@ Check("hints off", KbKeyHint(k2, st(), 0), "")
 Check("no hint on a letter", KbKeyHint(kq, st(), 1), "")
 Check("Shift+2 types @", KbKeyChar(k2, st(, 1)), "@")
 Check("Caps types capitals", KbKeyChar(kq, st(, 0, 1)), "Q")
-Check("accents for e: the letter first", J(KbAltChars("e", false)), "e,è,é,ê,ë,ē,ė,ę")
+Check("accents for e: the letter first", J(KbAltChars("e", false)), "e,è,é,ê,ë,ē,ė,ę,ě")
+missing := ""
+for pair in [["Polish", "ąćęłńóśźż"], ["Czech", "áčďéěíňóřšťúůýž"], ["Slovak", "äľĺŕô"], ["Turkish", "çğıöşü"], ["Hungarian", "áéíóöőúüű"],
+             ["Romanian", "ăâîșț"], ["Lithuanian", "ąčęėįšųūž"], ["Latvian", "āčēģīķļņšūž"], ["Croatian", "čćđšž"], ["Icelandic", "áðéíóúýþæö"]]
+    loop parse pair[2] {
+        found := false
+        for base in KB_ALTS
+            found := found || InStr(KB_ALTS[base], A_LoopField, true)
+        if !found
+            missing .= pair[1] ":" A_LoopField " "
+    }
+Check("every accented letter of these languages can be typed", missing, "")
+Check("Turkish capital dotted I", InArray(KbAltChars("i", true), "İ"), true)
+Check("no accent strip repeats the letter", KbAltChars("i", true).Length, 8)
 Check("accents in capitals", KbAltChars("e", true)[3], "É")
 Check("symbols are not upper-cased", KbAltChars("4", true)[1], "4")
 Check("no accents for q", KbAltChars("q", false).Length, 0)
@@ -519,6 +725,8 @@ Check("no modifiers", KbModPrefix(Map("ctrl", 0, "alt", 0, "win", 0)), "")
 Check("a letter continues the word", KbWordAfter("hel", "l"), "hell")
 Check("an accent continues the word", KbWordAfter("caf", "é"), "café")
 Check("an apostrophe continues the word", KbWordAfter("don", "'"), "don'")
+Check("so do letters beyond Western Europe", KbWordAfter("kup", "ą") KbWordAfter("a", "ș"), "kupąaș")
+Check("a multiplication sign does not", KbWordAfter("a", "×"), "")
 Check("a digit ends the word", KbWordAfter("abc", "1"), "")
 
 summary := passed " passed, " failed " failed"

@@ -27,15 +27,18 @@
 #Include lib\Dock.ahk
 #Include lib\Keyboard.ahk
 #Include lib\Theme.ahk
+#Include lib\Layout.ahk
+#Include lib\Actions.ahk
+#Include lib\Profiles.ahk
 
 ;@Ahk2Exe-SetName PenBar
 ;@Ahk2Exe-SetProductName PenBar
 ;@Ahk2Exe-SetDescription PenBar - pen toolbar with handwriting pad and keyboard
-;@Ahk2Exe-SetVersion 1.2.0
+;@Ahk2Exe-SetVersion 1.3.0
 ;@Ahk2Exe-SetCopyright Copyright (c) 2026 z1ad - MIT License
 ;@Ahk2Exe-SetMainIcon PenBar.ico
 
-PENBAR_VERSION := "1.2.0"
+PENBAR_VERSION := "1.3.0"
 PENBAR_URL     := "https://github.com/z1ad/PenBar"
 ; The folder PenBar.ahk is in (tests run it from another script).
 PENBAR_DIR     := A_IsCompiled ? A_ScriptDir : RegExReplace(A_LineFile, "\\[^\\]*$")
@@ -67,6 +70,8 @@ barX      := IniRead(iniFile, "Bar", "x", "")
 barY      := IniRead(iniFile, "Bar", "y", "")
 dockY     := IniRead(iniFile, "Bar", "dockY", "")
 dockX     := IniRead(iniFile, "Bar", "dockX", "")
+barMonitor := IniRead(iniFile, "Bar", "monitor", "")      ; the monitor the bar is on ("": the main one)
+monitorList := 0
 padX      := IniRead(iniFile, "Pad", "x", "")
 padY      := IniRead(iniFile, "Pad", "y", "")
 autoSpace := IniInt("Pad", "autoSpace", 1)
@@ -77,11 +82,16 @@ DELAYS := Map(600, "Fast (0.6 s)", 1000, "Normal (1 s)", 1500, "Slow (1.5 s)", 2
 PAD_H := 230                    ; writing area height (logical pixels)
 ; Button sizes (Settings): icon column width, height of a horizontal bar's and
 ; the pad's buttons, icon font size. A vertical bar uses square buttons.
-SIZES := Map("tiny", {w: 22, h: 28, font: 9}, "small", {w: 26, h: 34, font: 11}, "normal", {w: 30, h: 40, font: 12}, "large", {w: 38, h: 48, font: 14})
+SIZES := Map("tiny", {w: 22, h: 28, font: 9}, "small", {w: 26, h: 34, font: 11}, "normal", {w: 30, h: 40, font: 12}, "large", {w: 38, h: 48, font: 14}, "xlarge", {w: 48, h: 60, font: 18})
 btnSize := IniRead(iniFile, "Bar", "buttonSize", "normal")
 if !SIZES.Has(btnSize)
     btnSize := "normal"
-BTN_H := SIZES[btnSize].h, ICON_W := SIZES[btnSize].w, ICON_FONT := SIZES[btnSize].font
+barScale  := ClampInt(IniInt("Bar", "sizePercent", 100), 60, 200)       ; Settings > Customise: fine tuning
+LABEL_FONT := ClampInt(IniInt("Bar", "textSize", 10), 7, 18)
+BarSize() => ScaledSize(SIZES[btnSize], barScale)                         ; lib\Util.ahk
+BTN_H := BarSize().h, ICON_W := BarSize().w, ICON_FONT := BarSize().font
+THEMES["custom"] := CustomTheme(ColorOr(IniRead(iniFile, "General", "customBack", ""), THEMES["custom"].bg),
+    ColorOr(IniRead(iniFile, "General", "customAccent", ""), THEMES["custom"].active))
 themeName := ThemeId(IniRead(iniFile, "General", "theme", "system"))   ; Settings > Customise
 SetThemeColors()
 
@@ -91,16 +101,31 @@ IC := Map("move", 0xE7C2, "up", 0xE70E, "down", 0xE70D, "left", 0xE76B, "right",
           "paste", 0xE77F, "back", 0xE750, "enter", 0xE751, "switch", 0xE8AB,
           "tasks", 0xE7C4, "keyboard", 0xE765, "dock", 0xE90D, "space", 0xE75D,
           "clear", 0xE74D, "close", 0xE894, "screenshot", 0xE722, "palm", 0xEDA4, "winkbd", 0xE8A9, "mic", 0xE720, "labels", 0xE8D2, "resize", 0xE740,
-          "settings", 0xE713, "apps", 0xE71D, "add", 0xE710, "minimize", 0xE921)
+          "settings", 0xE713, "apps", 0xE71D, "add", 0xE710, "minimize", 0xE921,
+          ; for buttons of the user's own (lib\Actions.ahk)
+          "save", 0xE74E, "cut", 0xE8C6, "selectall", 0xE8B3, "bold", 0xE8DD, "italic", 0xE8DB, "underline", 0xE8DC, "find", 0xE721,
+          "print", 0xE749, "delete", 0xE74D, "star", 0xE734, "globe", 0xE774, "mail", 0xE715, "textkey", 0xE8D2, "home", 0xE80F,
+          "folder", 0xE8B7, "calendar", 0xE787, "play", 0xE768, "volume", 0xE767, "zoomin", 0xE8A3, "zoomout", 0xE71F, "lock", 0xE72E)
 
 dictMode   := IniRead(iniFile, "Dictation", "mode", "windows")   ; "windows" (Win+H) or "offline" (instant, no overlay)
 DICT_FLAG  := A_Temp (PENBAR_TEST ? "\PenBar-test.listening" : "\PenBar.listening")
+try FileDelete(DICT_FLAG)                ; left behind if PenBar was ended abruptly
 barLabels  := IniInt("Bar", "labels", 1)
 barHidden  := StrSplit(IniRead(iniFile, "Bar", "hiddenButtons", ""), ",", " ")   ; toolbar buttons turned off
 minimalPen := IniInt("Bar", "minimalPen", 1)            ; the pen icon in the minimal view
+barOrder   := StrSplit(IniRead(iniFile, "Bar", "order", ""), ",", " ")   ; Settings > Toolbar > Arrange ("-": a gap)
+barCtlFirst := IniInt("Bar", "controlsFirst", 0)       ; settings, dock and move at the start of the toolbar
+barStayFull := IniInt("Bar", "stayFull", 0)            ; the whole toolbar, not the minimal view, with the pad closed
+barFullWithPad := IniInt("Bar", "fullWithPad", 1)      ; opening the pad shows the whole toolbar
+barOpacity := ClampInt(IniInt("Bar", "idleOpacity", 100), 20, 100)   ; how solid the bar is while it isn't used, percent
+barAutoHide := IniInt("Bar", "autoHide", 0)            ; a docked bar tucks itself into its edge
 barMinBtn  := IniInt("Bar", "minimizeButton", 0)        ; a minimize button at the end of the toolbar
 tinyItems  := StrSplit(IniRead(iniFile, "Bar", "minimalButtons", "mic"), ",", " ") ; shown next to the one icon
 padStyle   := IniRead(iniFile, "Pad", "style", "combined")   ; "combined" (one pad) or "separate" (switch)
+padHotkey  := IniRead(iniFile, "General", "hotkey", "")       ; opens and closes the pad from any app (ui\Hotkeys.ahk)
+penButton  := IniRead(iniFile, "General", "penButton", "off")
+if !IsListed(PEN_BUTTONS, penButton)
+    penButton := "off"
 updCheck   := IniInt("General", "checkForUpdates", 1)
 updLast    := IniRead(iniFile, "General", "lastUpdateCheck", "")
 updLatest  := ""                         ; newer version found on GitHub, if any
@@ -112,15 +137,47 @@ autoOpen   := IniInt("Pad", "openOnTap", 1)     ; tap a text field: open the pad
 tabletOnly := IniInt("Pad", "openInTabletModeOnly", 0)  ; keyboard attached: taps don't open it
 padSquare  := IniInt("Pad", "square", 0)  ; held resize: keyboard sized for square keys
 openOnClick := IniInt("Pad", "openOnClick", 0) ; mouse clicks on a text field open it too
+; the pad's layout (Settings > Pad)
+padKeysTop  := IniInt("Pad", "keyboardOnTop", 0)       ; combined pad: the keyboard above the writing area
+padKeySide  := IniRead(iniFile, "Pad", "keyButtons", "bottomleft")   ; Space, Backspace, Tab, Enter on the writing pad
+padCloseLeft := IniInt("Pad", "closeLeft", 0)          ; Close at the left, Move at the right
+padExtras   := StrSplit(IniRead(iniFile, "Pad", "extraButtons", ""), ",", " ")   ; "mic", "undo", "redo" on the pad too
+padPenOnly  := IniInt("Pad", "penOnly", 0)            ; fingers don't write (they still press keys and buttons)
+padOpensAt  := IniRead(iniFile, "Pad", "opensAt", "last")
+PAD_KEY_SIDES := [["bottomleft", "Bottom left"], ["bottomcenter", "Bottom centre"], ["bottomright", "Bottom right"],
+    ["left", "Down the left side"], ["right", "Down the right side"]]
+PAD_PLACES := [["last", "Where I left it"], ["bottom", "Along the bottom"], ["top", "Along the top"], ["left", "At the left"],
+    ["right", "At the right"]]
+if !IsListed(PAD_KEY_SIDES, padKeySide)
+    padKeySide := "bottomleft"
+if !IsListed(PAD_PLACES, padOpensAt)
+    padOpensAt := "last"
 ; Customise tab
+if (kbCustomRows := ParseLetterRows(IniRead(iniFile, "Keyboard", "customRows", ""))).problem = ""
+    KB_LETTER_ROWS["custom"] := kbCustomRows.rows      ; your own letters (lib\Settings.ahk)
 kbLayoutName := KbLayoutId(IniRead(iniFile, "Keyboard", "layout", "qwerty"))
+kbShape    := IniRead(iniFile, "Keyboard", "shape", "full")
+KB_SHAPES  := [["full", "Full width"], ["split", "Split, for two thumbs"], ["left", "At the left, for one hand"], ["right", "At the right, for one hand"]]
+if !IsListed(KB_SHAPES, kbShape)
+    kbShape := "full"
+kbNumberRow := IniInt("Keyboard", "numberRow", 1)      ; off: hold the top letters for the digits
 kbHints    := IniInt("Keyboard", "keyHints", 1)        ; Shift symbol in the corner of a key
 kbHoldMs   := IniInt("Keyboard", "holdDelay", 300)     ; hold a key this long for accents
+kbHeightPct := ClampInt(IniInt("Keyboard", "keyHeight", 100), 70, 160)
+kbTextPct  := ClampInt(IniInt("Keyboard", "keyText", 100), 60, 150)
+kbShiftClear := IniInt("Keyboard", "shiftClear", 0)    ; Shift + Backspace empties the whole text box
+langChoice := IniRead(iniFile, "Keyboard", "language", "auto")      ; suggestions, swipe, handwriting and dictation
+if !LanguageLocale(langChoice)
+    langChoice := "auto"
+learnWords := IniInt("Keyboard", "learnWords", 0)      ; suggest words the user types often
+autoCaps   := IniInt("Keyboard", "autoCapitals", 1)    ; a capital at the start of a sentence
+spaceTwice := IniInt("Keyboard", "doubleSpace", 1)    ; Space twice: ". "
 HOLD_DELAYS := Map(300, "Short (0.3 s)", 500, "Medium (0.5 s)", 800, "Long (0.8 s)")
 if !HOLD_DELAYS.Has(kbHoldMs)
     kbHoldMs := 300
 INK_COLORS := [["white", "Default", 0xFFFFFF], ["yellow", "Yellow", 0x60E0FF], ["blue", "Light blue", 0xFFC87F],
-               ["green", "Green", 0x7CE07C], ["pink", "Pink", 0xC88FFF]]   ; colours are BGR
+               ["green", "Green", 0x7CE07C], ["pink", "Pink", 0xC88FFF],
+               ["custom", "My own", ThemeBGR(ColorOr(IniRead(iniFile, "Pad", "inkCustom", ""), "E07A1F"))]]   ; colours are BGR
 INK_WIDTHS := [["thin", "Thin", 2], ["medium", "Medium", 3], ["thick", "Thick", 5]]
 inkColorName := IniRead(iniFile, "Pad", "inkColor", "white")
 inkWidthName := IniRead(iniFile, "Pad", "inkWidth", "thin")
@@ -157,7 +214,7 @@ BAR_ITEMS := [  ; an icon starting with @ is drawn by PenBar (no font has it)
 
 ; ---- state ------------------------------------------------------------------
 bar := 0, pad := 0, padGrip := 0, padVisible := false
-barState := "full", tinyDrag := 0, extra := [], altBtns := [], curAlts := []
+settingsPlace := 0, barState := "full", tinyDrag := 0, extra := [], altBtns := [], curAlts := []
 lastWin := 0
 hist := [], redoStack := []            ; text typed by PenBar, for word-level undo
 histWin := 0, histTick := 0, histCaret := ""
@@ -165,19 +222,20 @@ histWin := 0, histTick := 0, histCaret := ""
 strokes := [], curStroke := 0, penId := 0, mouseInk := false
 inkDC := 0, inkPen := 0, writeRect := {l: 0, t: 0, r: 0, b: 0}, kbRect := {l: 0, t: 0, r: 0, b: 0}, recognizing := false
 
-writeBtn := 0, kbBtn := 0, winBtn := 0, dockBtn := 0, labelsBtn := 0, collapseBtn := 0, compactBtn := 0,
-tinyBtn := 0, tinyReturn := "", barTinyPref := IniInt("Bar", "tiny", 0),
+writeBtn := 0, dockBtn := 0, labelsBtn := 0, collapseBtn := 0, compactBtn := 0,
+tinyBtn := 0, barTinyPref := IniInt("Bar", "tiny", 0),
 lastTool := IniRead(iniFile, "Bar", "lastTool", "write"),       ; "write", "keys" or "mic": the tiny bar's icon
 TOOL_ICON := Map("write", "write", "keys", "keyboard", "both", "write", "mic", "mic"),
-barAll := [], barExpPos := Map(), barMinPos := Map(), barExpSize := [0, 0], barMinSize := [0, 0],
+barAll := [], barExpPos := Map(), barExpSize := [0, 0],
 barTinyPos := Map(), barTinySize := [0, 0],
-TIPS := Map(), tipHwnd := 0, padCwL := 0, resizeGhost := 0, barGrip := 0, barLabel := 0,
-miniPen := 0, miniKbd := 0, miniMic := 0, winKbOn := false,
-vAnchorBottom := false, hAnchorRight := false, palmBtn := 0, inputPane := 0, penIsTouch := false
+TIPS := Map(), tipHwnd := 0, padCwL := 0, resizeGhost := 0, barGrip := 0, miniMic := 0,
+profiles := LoadProfiles(), activeProfile := 0, activeExe := "", frontExe := "", profilesGui := 0, profilesList := 0, profileForm := 0,   ; ui\Profiles.ahk
+barIdleTick := 0, barFaded := false, barTucked := false, barTab := 0,       ; ui\Idle.ahk
+vAnchorBottom := false, hAnchorRight := false, penIsTouch := false
 padUndoBtn := 0, padRedoBtn := 0, dictPid := 0, kbShownDown := 0, resizeBtn := 0, padChL := 0, padPrevState := "tiny"
 ; pad (handwriting / PenBar keyboard)
 padMode := IniRead(iniFile, "Pad", "mode", "write"), swapBtn := 0, padMicBtn := 0, spaceBtn := 0, backBtn := 0, tabBtn := 0, enterBtn := 0,
-clearBtn := 0, closeBtn := 0, PAD_BTN_H := 40, splitBtn := 0, lastSingle := "write", lastInkTick := 0, padDrag := 0, padDragTick := 0, lastPenRaw := 0, lastTouchRaw := 0, dismissedEl := 0, kbCorner := 0, resizePtr := 0, tapHook := 0, padFieldSeen := false,
+clearBtn := 0, closeBtn := 0, PAD_BTN_H := 40, lastSingle := "write", lastInkTick := 0, padDrag := 0, padDragTick := 0, lastPenRaw := 0, lastTouchRaw := 0, dismissedEl := 0, kbCorner := 0, resizePtr := 0, tapHook := 0, padFieldSeen := false,
 padResizer := 0, padTopH := 0, padMinW := 0, resizing := false, resizeStart := 0
 padW := IniRead(iniFile, "Pad", "w", ""), padH := IniRead(iniFile, "Pad", "h", "")
 kbPic := 0, kbBmp := 0, kbDC := 0, kbW := 0, kbH := 0, kbOrigin := [0, 0], kbKeys := [], kbLayoutKey := ""
@@ -186,7 +244,8 @@ kbPath := [], kbSwiping := false, kbWord := "", kbQueue := [], altMode := "ink"
 kbMods := Map("ctrl", false, "alt", false, "win", false, "fn", false), kbPopup := 0, kbCaps := false
 kbCache := Map(), kbCacheSize := ""
 kbCenters := Map(), kbTemplates := Map()
-WORDS := LoadWords()
+kbAuto := false, wordCounts := Map(), secretField := ""      ; (set by the tests)
+UseLanguage()                                        ; ui\Words.ahk
 if !TOOL_ICON.Has(lastTool)
     lastTool := "write"
 if padStyle = "separate" {              ; handwriting or keyboard, switched in the pad
@@ -200,13 +259,14 @@ if lastTool != "both"                   ; the tiny bar always opens the pad
     lastTool := "both"
 
 UpdateStartup()
+lastWork := WorkArea()
 BuildBar()
 BuildTrayMenu()
 CheckPosture()
-SetBarState("tiny", false)              ; one icon until the pad opens
-SetTimer(CheckPosture, 1000)
-SetTimer(TrackActive, 200)
-SetTimer(UpdateKeyboardState, 400)
+if !barStayFull
+    SetBarState("tiny", false)          ; one icon until the pad opens
+SetTimer(CheckPosture, 15000)          ; Windows says when these change (OnSettingChange, OnTopEvent);
+SetTimer(TrackActive, 2000)            ; the timers are only in case it didn't
 if updCheck && !PENBAR_TEST && (updLast = "" || DateDiff(A_Now, updLast, "Hours") >= 24)
     SetTimer(() => CheckForUpdate(true), -20000)   ; once a day, a little after start
 OnMessage(0x232, OnExitMove)           ; WM_EXITSIZEMOVE: a drag finished
@@ -219,7 +279,8 @@ OnMessage(0x200, OnMouse)              ; WM_MOUSEMOVE   (mouse can write too)
 OnMessage(0x201, OnMouse)              ; WM_LBUTTONDOWN
 OnMessage(0x202, OnMouse)              ; WM_LBUTTONUP
 OnMessage(0x203, OnMouse)              ; WM_LBUTTONDBLCLK (fast second tap)
-OnMessage(0x1A, OnSettingChange)       ; WM_SETTINGCHANGE: Windows' light / dark theme
+OnMessage(0x1A, OnSettingChange)       ; WM_SETTINGCHANGE: Windows' light / dark theme, the work area, tablet mode
+OnMessage(0x7E, OnDisplayChange)       ; WM_DISPLAYCHANGE: the screen turned or changed size
 OnExit(SaveAll)
 OnExit((*) => StopDictation(true))
 if !PENBAR_TEST
@@ -284,11 +345,11 @@ MakeButton(g, icon, label, opt, labelW, handler, hicon := 0) {
         opt := "x+0 yp"
     }
     if labelW {
-        g.SetFont("s10 c" FG " norm", "Segoe UI")
+        g.SetFont("s" LABEL_FONT " c" FG " norm", "Segoe UI")
         b.label := g.AddText(opt " w" labelW " h" BTN_H " +0x200 Background" BTN (icon = "" ? " Center" : ""), label)
         b.ctrls.Push(b.label)
     }
-    fn := (*) => (TipHide(), Flash(b), handler(b))
+    fn := (*) => (TipHide(), Flash(b), BarAwake(), handler(b))
     for c in b.ctrls {
         c.OnEvent("Click", fn)
         c.OnEvent("DoubleClick", fn)      ; quick repeated taps count too
@@ -319,7 +380,7 @@ PaintCtrl(b, c, color) {
         c.Opt("Background" color), c.Redraw()
 }
 
-; Icons no font has, drawn by PenBar: the Windows logo and "dock to <side>".
+; Icons no font has, drawn by PenBar: "dock to <side>", resize, letters.
 DrawnIcon(kind, bgHex, hL := BTN_H, wL := ICON_W) {
     k := A_ScreenDPI / 96
     w := Round(wL * k), h := Round(hL * k)
@@ -335,14 +396,14 @@ DrawnIcon(kind, bgHex, hL := BTN_H, wL := ICON_W) {
     Fill(x1, y1, x2, y2, br) => (NumPut("int", x1, "int", y1, "int", x2, "int", y2, rc), DllCall("FillRect", "ptr", dc, "ptr", rc, "ptr", br))
     Fill(0, 0, w, h, bg)
     cx := w // 2, cy := h // 2
-    if kind = "win" {                                ; four outlined squares, like the other line icons
-        sz := Round(Min(w, h) * 0.5), half := sz // 2, gp := Max(2, Round(1.6 * k)), t := Max(1, Round(1.2 * k))
-        x0 := cx - half, y0 := cy - half
-        for q in [[0, 0], [1, 0], [0, 1], [1, 1]] {
-            qx := x0 + q[1] * (half + gp // 2), qy := y0 + q[2] * (half + gp // 2), qs := half - gp // 2
-            Fill(qx, qy, qx + qs, qy + t, wb), Fill(qx, qy + qs - t, qx + qs, qy + qs, wb)
-            Fill(qx, qy, qx + t, qy + qs, wb), Fill(qx + qs - t, qy, qx + qs, qy + qs, wb)
-        }
+    if InStr(kind, "letters:") = 1 {          ; a button of the user's own without an icon
+        hf := DllCall("CreateFont", "int", -Round(Min(wL, hL) * 0.45 * k), "int", 0, "int", 0, "int", 0, "int", 600, "uint", 0, "uint", 0,
+            "uint", 0, "uint", 1, "uint", 0, "uint", 0, "uint", 5, "uint", 0, "str", "Segoe UI", "ptr")
+        of := DllCall("SelectObject", "ptr", dc, "ptr", hf, "ptr")
+        DllCall("SetBkMode", "ptr", dc, "int", 1), DllCall("SetTextColor", "ptr", dc, "uint", ThemeBGR(FG))
+        NumPut("int", 0, "int", 0, "int", w, "int", h, rc)
+        DllCall("DrawText", "ptr", dc, "str", SubStr(kind, 9), "int", -1, "ptr", rc, "uint", 0x825)     ; centred, no "&" underline
+        DllCall("SelectObject", "ptr", dc, "ptr", of), DllCall("DeleteObject", "ptr", hf)
     } else if kind = "resize" {                      ; the resize glyph, mirrored: arrows top-left to bottom-right
         tdc := DllCall("CreateCompatibleDC", "ptr", dc, "ptr")
         tbm := DllCall("CreateCompatibleBitmap", "ptr", dc, "int", w, "int", h, "ptr")
@@ -371,12 +432,6 @@ DrawnIcon(kind, bgHex, hL := BTN_H, wL := ICON_W) {
             case "dock-right":  Fill(x1 - band, y0, x1, y1, wb)
             case "dock-top":    Fill(x0, y0, x1, y0 + band, wb)
             case "dock-bottom": Fill(x0, y1 - band, x1, y1, wb)
-            case "split":                            ; a line of writing over a row of keys
-                Fill(x0, cy, x1, cy + t, wb)
-                Fill(x0 + 3 * t, y0 + (cy - y0) // 2, x1 - 4 * t, y0 + (cy - y0) // 2 + t, wb)
-                ks := Max(2, Round(2.4 * k)), ky := cy + (y1 - cy - ks) // 2 + t // 2
-                loop 3
-                    kx := x0 + A_Index * bw // 4 - ks // 2, Fill(kx, ky, kx + ks, ky + ks, wb)
         }
     }
     DllCall("DeleteObject", "ptr", bg), DllCall("DeleteObject", "ptr", wb)
@@ -461,31 +516,12 @@ SetActive(b, on) {
     FlashOff(b)
 }
 
-UpdateKeyboardState() {
-    global inputPane
-    on := false
-    try {
-        if !inputPane
-            inputPane := ComObject("{D5120AA3-46BA-44C5-822D-CA8092C1FC72}", "{5752238B-24F0-495A-82F1-2FD593056796}")
-        rc := Buffer(16, 0)
-        ComCall(6, inputPane, "ptr", rc)              ; IFrameworkInputPane::Location
-        on := NumGet(rc, 8, "int") > NumGet(rc, 0, "int")
-    } catch {
-        inputPane := 0
-    }
-    global winKbOn := on
-    UpdateBarStates()
-}
-
 ; Write is on while the pad is showing. Default is on while the Windows touch
 ; keyboard is open. They are independent.
 UpdateBarStates() {
     w := padVisible
-    SetActive(writeBtn, w), SetActive(miniPen, w)
-    SetActive(winBtn, winKbOn)
+    SetActive(writeBtn, w)
     d := DictationOn()
-    if !d && tinyReturn = "mic"                  ; dictation opened from the tiny bar has ended
-        SetTimer(() => TinyReturnCheck("mic"), -1)
     if tinyBtn {
         SetActive(tinyBtn, lastTool = "mic" ? d : padVisible && padMode = lastTool)
         g := Chr(IC[TOOL_ICON[lastTool]])
@@ -506,77 +542,82 @@ UpdateBarStates() {
 
 MeasureText(text) {
     static g := 0, cache := Map()
-    if cache.Has(text)
-        return cache[text]
+    key := LABEL_FONT "|" text
+    if cache.Has(key)
+        return cache[key]
     if !g
-        g := Gui(), g.SetFont("s10 norm", "Segoe UI")
+        g := Gui()
+    g.SetFont("s" LABEL_FONT " norm", "Segoe UI")
     g.AddText("xm ym", text).GetPos(, , &w)
-    return cache[text] := w
+    return cache[key] := w
 }
 
 ; The bar is laid out by hand so it can be: horizontal or vertical, with labels
 ; (full or short words, whatever fits) or as a thin strip of icons.
+; Show the bar where it is (opt: a new place or size), unless this app hides it.
+ShowBar(opt := "") => bar.Show((BarOff() ? "Hide " : "NA ") opt)
+BarOff() => activeProfile && activeProfile.hide
+OnToolbar(id, usual) => ShownWith(activeProfile, id, usual)       ; lib\Profiles.ahk: this app may have its own buttons
+
+; Critical: a timer or event that also rebuilds the bar (another app came to the
+; front, the screen turned) waits its turn instead of destroying it half-built.
 BuildBar() {
-    global bar, extra, writeBtn, kbBtn, winBtn, dockBtn, labelsBtn, collapseBtn, barGrip, miniPen, miniKbd, miniMic
-    global BTN_H, barAll, tinyMinis, barExpPos, barMinPos, barExpSize, barMinSize, compactBtn, tinyBtn, barTinyPos, barTinySize
+    before := Critical("On")
+    BuildBarNow()
+    Critical(before)
+}
+
+BuildBarNow() {
+    BarAwake()
+    global bar, extra, writeBtn, dockBtn, labelsBtn, collapseBtn, barGrip, miniMic
+    global BTN_H, barAll, tinyMinis, barExpPos, barExpSize, compactBtn, tinyBtn, barTinyPos, barTinySize
     oldBar := bar
-    extra := [], barAll := [], barExpPos := Map(), barMinPos := Map(), barTinyPos := Map()
+    extra := [], barAll := [], barExpPos := Map(), barTinyPos := Map()
     vertical := IsVertical()
-    BTN_H := vertical ? ICON_W : SIZES[btnSize].h          ; vertical: square buttons (labels or not)
+    BTN_H := BarBtnH()                                     ; vertical: square buttons (labels or not)
     gap := 3, grp := 10, m := 4, step := ICON_W + gap      ; (AutoHotkey names ignore case: no g / G pair)
     handlers := [WriteButton, DictateButton, SmartUndo, SmartRedo,
         KeysFn("^c"), KeysFn("^v"), BackspaceKey, KeysFn("{Tab}"), EnterKey,
         KeysFn("!{Tab}"), KeysFn("#{Tab}"), KeysFn("{PrintScreen}")]
 
     ; +E0x08000000 = WS_EX_NOACTIVATE: tapping the bar does not steal focus.
-    ; +E0x02000000 = WS_EX_COMPOSITED: double-buffered painting, no flicker when dragged.
-    bar := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000 +E0x02000000", "PenBar")
+    ; Not WS_EX_COMPOSITED (E0x02000000): with another window over the bar, Windows can
+    ; repaint it for ever, which freezes PenBar. Windows already moves the bar without a repaint.
+    bar := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PenBar")
     bar.BackColor := BG
     bar.MarginX := 0, bar.MarginY := 0
 
     ; Labels: full words. If they don't all fit across the screen, each label
     ; is shortened with "…" so the bar still fits.
-    labW := []
-    shown := []                                          ; which toolbar buttons are on
+    shown := Map(), lw := Map()                          ; by id: is it on the toolbar, how wide is its label
     for it in BAR_ITEMS
-        shown.Push(!InArray(barHidden, it[1]))
-    for i, it in BAR_ITEMS
-        labW.Push(barLabels && shown[i] ? MeasureText(it[2]) + 6 : 0)
+        shown[it[1]] := OnToolbar(it[1], !InArray(barHidden, it[1])), lw[it[1]] := barLabels ? MeasureText(it[2]) + 6 : 0
     barApps := []                                        ; app buttons ticked in Settings > Apps, found on this PC
     showApps := !InArray(barHidden, "apps")              ; Settings > Toolbar can hide them as a group
     for app in apps {
-        if !app.on || !AppAvailable(r := AppLaunchInfo(app))
+        if !OnToolbar(app.id, app.on) || !AppAvailable(r := AppLaunchInfo(app))
             continue
-        barApps.Push({app: app, target: r[1], lw: barLabels ? MeasureText(app.name) + 6 : 0})
+        barApps.Push({app: app, target: r[1]})
+        shown[app.id] := OnToolbar(app.id, showApps), lw[app.id] := barLabels ? MeasureText(app.name) + 6 : 0
     }
-    addLw := appAddBtn && barLabels ? MeasureText("Add app") + 6 : 0
+    shown["add"] := OnToolbar("add", appAddBtn), lw["add"] := barLabels ? MeasureText("Add app") + 6 : 0
+    vis := VisibleButtons(CurrentOrder(), shown)         ; [id, starts a new group], in order (lib\Layout.ahk)
     if barLabels && !vertical {
-        MonitorGetWorkArea(, &L, &T, &R, &B)
-        avail := (R - L) * 96 / A_ScreenDPI - 16
+        wa := WorkArea()
+        avail := (wa.r - wa.l) * 96 / A_ScreenDPI - 16
         fixed := 2 * m + 4 * step + grp - gap, lsum := 0
-        for i, it in BAR_ITEMS
-            if shown[i]
-                fixed += ICON_W + gap + (i > 1 && it[5] ? grp - gap : 0), lsum += labW[i]
-        for i, a in showApps ? barApps : []
-            fixed += ICON_W + gap + (i = 1 ? grp - gap : 0), lsum += a.lw
-        if appAddBtn
-            fixed += ICON_W + gap + (barApps.Length ? 0 : grp - gap), lsum += addLw
+        for v in vis
+            fixed += ICON_W + gap + (v[2] ? grp - gap : 0), lsum += lw[v[1]]
         if fixed + lsum > avail * barLines {             ; several rows: roughly 1 / rows as wide
             f := Max(0, (avail * barLines - fixed) / lsum)
-            for i, v in labW
-                labW[i] := v ? Max(28, Floor(v * f)) : 0
-            for a in barApps
-                a.lw := a.lw ? Max(28, Floor(a.lw * f)) : 0
-            addLw := addLw ? Max(28, Floor(addLw * f)) : 0
+            for id, w in lw
+                lw[id] := Max(28, Floor(w * f))
         }
     }
     VW := ICON_W                                         ; vertical: one column's width
     if vertical && barLabels {
-        for v in labW
-            VW := Max(VW, ICON_W + v)
-        for a in showApps ? barApps : []
-            VW := Max(VW, ICON_W + a.lw)
-        VW := Max(VW, ICON_W + addLw)
+        for v in vis
+            VW := Max(VW, ICON_W + lw[v[1]])
     }
 
     ; controls (positions are set below)
@@ -585,16 +626,15 @@ BuildBar() {
     barGrip.OnEvent("Click", (*) => PostMessage(0xA1, 2, 0, , bar))
     labelsBtn := MakeButton(bar, "settings", "", "x0 y0", 0, (*) => ShowSettings())
     dockBtn := MakeButton(bar, "@dock-right", "", "x0 y0", 0, DockCycle)
-    collapseBtn := MakeButton(bar, "up", "", "x0 y0", 0, (*) => SetBarState(barState = "full" ? "min" : "full"))
+    collapseBtn := MakeButton(bar, "up", "", "x0 y0", 0, (*) => SetBarState("full"))        ; the minimal view's, when ticked in Settings
     compactBtn := MakeButton(bar, "minimize", "", "x0 y0", 0, (*) => SetBarState("tiny"))   ; shown when ticked in Settings
     for i, it in BAR_ITEMS {
-        b := MakeButton(bar, it[1], barLabels ? it[2] : "", "x0 y0", labW[i], handlers[i])
+        b := MakeButton(bar, it[1], barLabels ? it[2] : "", "x0 y0", lw[it[1]], handlers[i])
         if b.label
             b.label.Opt("+0x4000")                        ; SS_ENDELLIPSIS: "…" when shortened
         extra.Push(b)
     }
     writeBtn := extra[1]
-    miniPen := MakeButton(bar, "write", "", "x0 y0", 0, WriteButton)
     ; tiny view: one icon showing the pad's last mode (tap expands to the
     ; minimized row, drag moves the bar; see OnMouse)
     tinyBtn := MakeButton(bar, TOOL_ICON.Has(lastTool) ? TOOL_ICON[lastTool] : "write", "", "x0 y0", 0, (*) => 0)
@@ -604,36 +644,36 @@ BuildBar() {
     Tip(tinyBtn, "Tap: open the last tool and expand, drag: move")
     for i, it in BAR_ITEMS
         Tip(extra[i], it[4])
-    appBtns := []
+    appBtns := [], btnById := Map()
+    for i, it in BAR_ITEMS
+        btnById[it[1]] := extra[i]
     for a in barApps {
-        b := MakeButton(bar, "apps", barLabels ? a.app.name : "", "x0 y0", a.lw, AppFn(a.app), AppIcon(a.target))
+        act := ButtonAction(a.app.target, a.app.args)     ; a button of the user's own
+        icon := !act ? "apps" : IC.Has(act.icon) ? act.icon : "@letters:" SubStr(a.app.name, 1, 2)
+        b := MakeButton(bar, icon, barLabels ? a.app.name : "", "x0 y0", lw[a.app.id], AppFn(a.app), act ? 0 : AppIcon(a.target))
         if b.label
             b.label.Opt("+0x4000")
-        Tip(b, "Open " a.app.name), appBtns.Push(b)
+        Tip(b, act ? a.app.name " (" ActionHint(act) ")" : "Open " a.app.name), appBtns.Push(b), btnById[a.app.id] := b
     }
     addBtn := 0                                          ; +: pick an app without opening Settings
-    if appAddBtn || InArray(tinyItems, "add") {
-        addBtn := MakeButton(bar, "add", barLabels ? "Add app" : "", "x0 y0", addLw, (*) => ShowAddApp())
+    if shown["add"] || InArray(tinyItems, "add") {
+        addBtn := MakeButton(bar, "add", barLabels ? "Add app" : "", "x0 y0", lw["add"], (*) => ShowAddApp())
         if addBtn.label
             addBtn.label.Opt("+0x4000")
         Tip(addBtn, "Add an app to the toolbar")
     }
-    Tip(miniPen, BAR_ITEMS[1][4])
     ; minimal view: the one icon, then the buttons chosen in Settings
-    miniMic := 0, tinyMinis := []
+    miniMic := 0, tinyMinis := [], miniById := Map()
     for i, it in BAR_ITEMS {
         if i = 1 || !InArray(tinyItems, it[1])
             continue
         b := MakeButton(bar, it[1], "", "x0 y0", 0, handlers[i])
-        Tip(b, it[4]), tinyMinis.Push(b)
+        Tip(b, it[4]), tinyMinis.Push(b), miniById[it[1]] := b
         if it[1] = "mic"
             miniMic := b
     }
 
-    ; (the shrink / expand buttons are never placed: the bar is full while the
-    ; pad is open and tiny otherwise. Listed in barAll so they stay hidden.)
-    minis := [barGrip, miniPen.icon]
-    barAll := [barGrip, labelsBtn.icon, dockBtn.icon, collapseBtn.icon, compactBtn.icon, miniPen.icon, tinyBtn.icon]
+    barAll := [barGrip, labelsBtn.icon, dockBtn.icon, collapseBtn.icon, compactBtn.icon, tinyBtn.icon]
     for b in tinyMinis
         barAll.Push(b.icon)
     for b in extra {
@@ -652,9 +692,8 @@ BuildBar() {
             barAll.Push(addBtn.label)
     }
     global barAppBtns := appBtns, barAddBtn := addBtn  ; (for the tests)
-    allApps := showApps ? appBtns.Clone() : []           ; the apps on the toolbar
-    if appAddBtn && addBtn
-        allApps.Push(addBtn)
+    if addBtn
+        btnById["add"] := addBtn
     ; settings, dock and move come last, move at the very end
     endCtl := [labelsBtn.icon]
     if !InArray(barHidden, "dock")
@@ -669,15 +708,9 @@ BuildBar() {
     ; Settings can give the bar 2 or 3 lines: rows when horizontal, columns
     ; when vertical. A group always starts a new column / row, so groups stay
     ; together.
-    lay := [], newGrp := false
-    for i, it in BAR_ITEMS {
-        newGrp := newGrp || it[5]
-        if !shown[i]
-            continue
-        lay.Push([extra[i], lay.Length && newGrp]), newGrp := false
-    }
-    for i, b in allApps                              ; apps (and +): a group of their own, at the end
-        lay.Push([b, lay.Length && i = 1])
+    lay := []
+    for v in vis
+        lay.Push([btnById[v[1]], v[2]])
     n := barLines
     if !vertical {                                   ; columns of n buttons
         x := m
@@ -758,33 +791,26 @@ BuildBar() {
         }
         barExpSize := [totalW + 2 * m, y - gap + m]
     }
-    ; minimized layout (unused now): [move][Write][Dictate], a column when vertical
-    if vertical {
-        y := m
-        for c in minis
-            barMinPos[c] := [m, y, ICON_W], y += BTN_H + gap
-        barMinSize := [ICON_W + 2 * m, y - gap + m]
-    } else {
-        x := m
-        for c in minis
-            barMinPos[c] := [x, m, ICON_W], x += step
-        barMinSize := [x - gap + m, BTN_H + 2 * m]
+    if barCtlFirst {                                 ; settings, dock and move at the start instead
+        ctl := endCtl.Clone(), ctl.Push(tail*)
+        ControlsFirst(barExpPos, ctl, vertical, BTN_H, m, grp)
     }
     ; tiny layout: [Write] + the buttons chosen for the minimal view, in the
     ; toolbar's order (Write: tap opens the pad, drag moves the bar)
     tinyList := []
-    for b in tinyMinis
-        tinyList.Push(b.icon)
-    if InArray(tinyItems, "apps")
-        for b in appBtns
-            tinyList.Push(b.icon)
-    if InArray(tinyItems, "add") && addBtn
-        tinyList.Push(addBtn.icon)
-    for pair in [["settings", labelsBtn.icon], ["dock", dockBtn.icon], ["move", barGrip]]
+    for id in CurrentOrder()
+        if miniById.Has(id)
+            tinyList.Push(miniById[id].icon)
+        else if btnById.Has(id) && InArray(tinyItems, id = "add" ? "add" : AppIndex(id) ? "apps" : "")
+            tinyList.Push(btnById[id].icon)
+    ctl := []
+    for pair in [["settings", labelsBtn.icon], ["dock", dockBtn.icon], ["minimize", collapseBtn.icon], ["move", barGrip]]
         if InArray(tinyItems, pair[1])
-            tinyList.Push(pair[2])
-    if minimalPen || !tinyList.Length                ; the pen, unless turned off (never an empty bar)
+            ctl.Push(pair[2])
+    if minimalPen || !(tinyList.Length + ctl.Length)   ; the pen, unless turned off (never an empty bar)
         tinyList.InsertAt(1, tinyBtn.icon)
+    for c in ctl                                     ; at the end, or mirrored at the start
+        barCtlFirst ? tinyList.InsertAt(1, c) : tinyList.Push(c)
     for i, c in tinyList
         barTinyPos[c] := vertical ? [m, m + (i - 1) * (BTN_H + gap), ICON_W, BTN_H] : [m + (i - 1) * step, m, ICON_W, BTN_H]
     n := tinyList.Length
@@ -795,13 +821,24 @@ BuildBar() {
     ApplyBarLayout()
     bar.Show("Hide " BarSizeOpt())
     BarTarget(&x, &y)
-    bar.Show("NA x" x " y" y)
+    ShowBar("x" x " y" y)
     UpdateArrow()
     UpdateBarStates()
     RedrawBar()
     if oldBar
         oldBar.Destroy()
     PadSyncSize()
+}
+
+; The toolbar's buttons in order, with "-" for the gaps between groups.
+CurrentOrder() {
+    items := [], ids := []
+    for it in BAR_ITEMS
+        items.Push([it[1], it[5]])
+    for a in apps
+        if OnToolbar(a.id, a.on)
+            ids.Push(a.id)
+    return ToolbarOrder(barOrder, items, ids)            ; lib\Layout.ahk
 }
 
 ; Labels in one column of a horizontal bar all end at the widest one.
@@ -812,7 +849,7 @@ FitColumn(pos, col, colW) {
 }
 
 BarSizeOpt() {
-    sz := barState = "tiny" ? barTinySize : barState = "min" ? barMinSize : barExpSize
+    sz := barState = "tiny" ? barTinySize : barExpSize
     return "w" sz[1] " h" sz[2]
 }
 
@@ -869,11 +906,69 @@ TipWatch() {
     }
 }
 
-; The work area (screen minus taskbar) of a monitor, as {l, t, r, b}.
-WorkArea(mon?) {
-    MonitorGetWorkArea(mon?, &L, &T, &R, &B)
-    return {l: L, t: T, r: R, b: B}
+; Every monitor: {name, l, t, r, b, wa: its work area (without the taskbar)}.
+; monitorList: a list the tests put in place of the real monitors.
+Monitors() {
+    if monitorList
+        return monitorList
+    list := []
+    loop MonitorGetCount() {
+        MonitorGet(A_Index, &L, &T, &R, &B)
+        m := {name: MonitorGetName(A_Index), l: L, t: T, r: R, b: B, primary: A_Index = MonitorGetPrimary()}
+        MonitorGetWorkArea(A_Index, &L, &T, &R, &B)
+        m.wa := {l: L, t: T, r: R, b: B}
+        list.Push(m)
+    }
+    return list
 }
+
+MonitorAt(x, y) {
+    mons := Monitors()
+    return mons[MonitorIndexAt(mons, x, y)]                ; lib\Dock.ahk
+}
+
+; The work area of the monitor the bar was put on (the main one if that
+; monitor is gone), as {l, t, r, b}.
+WorkArea() {
+    main := 0
+    for m in Monitors() {
+        if m.name = barMonitor
+            return m.wa
+        if !main || m.primary
+            main := m
+    }
+    return main.wa
+}
+
+; The bar belongs to the monitor at this point from now on.
+SetBarMonitor(x, y) {
+    global barMonitor
+    m := MonitorAt(x, y)
+    if m.name = barMonitor || (barMonitor = "" && m.primary)
+        return
+    barMonitor := m.primary ? "" : m.name
+    IniWrite(barMonitor, iniFile, "Bar", "monitor")
+}
+
+; The screen turned, changed size or got another monitor, or the taskbar
+; moved: put the bar back on its edge and the pad back where it was put. The
+; saved places stay as they are, so turning the screen back restores them.
+ScreenChanged() {
+    global lastWork
+    old := lastWork, lastWork := WorkArea()
+    BuildBar()                                       ; labels are shortened to fit the screen
+    if !pad
+        return
+    if IsInteger(padX) && IsInteger(padY) && IsInteger(padW) && IsInteger(padH) {
+        want := {x: Integer(padX), y: Integer(padY), w: Integer(padW), h: Integer(padH)}
+        r := RefitPad(want, old, MonitorAt(want.x + want.w // 2, want.y + want.h // 2).wa)
+        WinMove(r[1], r[2], r[3], r[4], pad)
+    }
+    KeepPadOnScreen()
+    PadLayout()
+}
+
+OnDisplayChange(*) => SetTimer(ScreenChanged, -400)     ; every PenBar window gets the message: act once
 
 ; Where the bar belongs for the current mode and size (lib\Dock.ahk).
 BarTarget(&x, &y) {
@@ -925,16 +1020,16 @@ ArrowBack() => IsVertical() ? "up" : "left"
 UpdateAnchors() {
     global vAnchorBottom, hAnchorRight
     WinGetPos(&x, &y, &w, &h, bar)
-    MonitorGetWorkArea(, &L, &T, &R, &B)
+    wa := WorkArea()
     if IsVertical()
-        vAnchorBottom := (y + h / 2) > (T + B) / 2
+        vAnchorBottom := (y + h / 2) > (wa.t + wa.b) / 2
     else
-        hAnchorRight := (x + w / 2) > (L + R) / 2
+        hAnchorRight := (x + w / 2) > (wa.l + wa.r) / 2
 }
 
 ; Show either the full bar or the minimized row, without resizing the window.
 ApplyBarLayout() {
-    pos := barState = "tiny" ? barTinyPos : barState = "min" ? barMinPos : barExpPos
+    pos := barState = "tiny" ? barTinyPos : barExpPos
     for c in barAll {
         if pos.Has(c) {
             q := pos[c]
@@ -950,13 +1045,12 @@ ApplyBarLayout() {
 }
 
 
-; Bar states: "full", "min" (one row: [move][Write][Dictate][shrink][expand])
-; or "tiny" (one icon). The bar keeps the edge it opened from (bottom or right) in place.
+; Bar states: "full" or "tiny" (the minimal view: the pen icon and the buttons
+; chosen for it). The bar keeps the edge it opened from (bottom or right) in place.
 ; remember: the user chose it (kept for next start), not the posture check.
 SetBarState(state, remember := true) {
-    global barState, barTinyPref, tinyReturn
-    if remember
-        tinyReturn := ""                             ; expanded / shrunk by hand: stay that way
+    global barState, barTinyPref
+    BarAwake()
     if state = barState
         return
     WinGetPos(&ox, &oy, &ow, &oh, bar)
@@ -966,7 +1060,7 @@ SetBarState(state, remember := true) {
     if remember && barTinyPref != (state = "tiny")
         barTinyPref := (state = "tiny"), IniWrite(barTinyPref, iniFile, "Bar", "tiny")
     ApplyBarLayout()
-    bar.Show("NA " BarSizeOpt())
+    ShowBar(BarSizeOpt())
     WinGetPos(, , &nw, &nh, bar)
     if IsVertical() && vAnchorBottom
         WinMove(, oy + oh - nh, , , bar)
@@ -994,8 +1088,8 @@ KeepOnScreen() {
 }
 
 UpdateArrow() {
-    collapseBtn.icon.Text := Chr(IC[barState = "full" ? ArrowBack() : ArrowAway()])
-    Tip(collapseBtn, barState = "full" ? "Minimize" : "Expand")
+    collapseBtn.icon.Text := Chr(IC[ArrowAway()])
+    Tip(collapseBtn, "Show the whole toolbar")
     compactBtn.icon.Text := Chr(IC[ArrowBack()])
     UpdateDockIcon()
 }
@@ -1008,26 +1102,14 @@ PostureIs(slate) {
     static last := -1
     if slate = last
         return
-    last := slate
-    if autoMin && bar
-        SetBarState(padVisible ? "full" : "tiny", false)  ; the bar follows the pad
-}
-
-ShowDockMenu(*) {
-    m := Menu()
-    m.Add("Dock on right edge (vertical)", (*) => SetMode("right"))
-    m.Add("Dock on left edge (vertical)", (*) => SetMode("left"))
-    m.Add("Dock on top edge", (*) => SetMode("top"))
-    m.Add("Dock on bottom edge (above taskbar)", (*) => SetMode("bottom"))
-    m.Add("Floating", (*) => SetMode("float"))
-    names := Map("right", "Dock on right edge (vertical)", "left", "Dock on left edge (vertical)", "top", "Dock on top edge",
-                 "bottom", "Dock on bottom edge (above taskbar)", "float", "Floating")
-    m.Check(names[mode])
-    m.Show()
+    first := last = -1, last := slate
+    if autoMin && bar && !first
+        SetBarState(slate || (padVisible && barFullWithPad) ? "full" : "tiny", false)
 }
 
 SetMode(newMode) {
     global mode, floatVertical, lastDock
+    BarAwake()
     SaveAll()
     wasVertical := IsVertical()
     if newMode = "float" && mode != "float" {     ; float keeps the shape of the last dock
@@ -1040,6 +1122,8 @@ SetMode(newMode) {
     }
     mode := newMode
     IniWrite(mode, iniFile, "Bar", "mode")
+    if settingsPlace
+        settingsPlace.Choose(BarPlace())
     if bar && wasVertical = IsVertical() {        ; same shape: just move it (instant)
         BarTarget(&x, &y)
         WinMove(x, y, , , bar)
@@ -1048,6 +1132,26 @@ SetMode(newMode) {
         BuildBar()                                  ; vertical <-> horizontal: rebuild
     }
     UpdateTrayChecks()
+}
+
+; Settings > Toolbar > Position: the docks, and floating in either shape.
+BAR_PLACES := [["float", 0, "Floating, across"], ["float", 1, "Floating, up and down"], ["left", 1, "Left edge"], ["right", 1, "Right edge"],
+    ["top", 0, "Top edge"], ["bottom", 0, "Bottom edge"]]
+BarPlace() {
+    for i, p in BAR_PLACES
+        if p[1] = mode && (mode != "float" || p[2] = !!floatVertical)
+            return i
+    return 1
+}
+SetBarPlace(i) {
+    global floatVertical
+    p := BAR_PLACES[i]
+    SetMode(p[1])
+    if p[1] = "float" && !!floatVertical != p[2] {
+        floatVertical := p[2]
+        IniWrite(floatVertical, iniFile, "Bar", "floatVertical")
+        BuildBar()
+    }
 }
 
 SnapToEdge() {
@@ -1079,6 +1183,7 @@ OnExitMove(wParam, lParam, msg, hwnd) {
 BarDropped(mx, my) {
     global barX, barY, dockX, dockY
     WinGetPos(&x, &y, &w, &h, bar)
+    SetBarMonitor(mx, my)
     wa := WorkArea(), L := wa.l, T := wa.t, R := wa.r, B := wa.b
     ; Dropped with the pen/pointer at a screen edge: dock to that edge (in a
     ; corner, the current or last dock wins).
@@ -1113,23 +1218,10 @@ BarDropped(mx, my) {
 ; expanded by hand or another tool was opened meanwhile (see ForgetTinyReturn).
 TinyTap() {
     Flash(tinyBtn)
-    ShowPad()                                        ; expands the bar too
-}
-
-; Another tool was opened: the bar no longer shrinks back on close.
-ForgetTinyReturn(t) {
-    global tinyReturn
-    if tinyReturn != "" && tinyReturn != t
-        tinyReturn := ""
-}
-
-; The tool opened from the tiny bar was closed: back to the icon.
-TinyReturnCheck(t) {
-    global tinyReturn
-    if tinyReturn = t && barState = "min" {
-        tinyReturn := ""
-        SetBarState("tiny", false)
-    }
+    if padVisible                                    ; the bar stayed minimal when the pad opened
+        HidePad(), PadDismissed()
+    else
+        ShowPad()                                    ; expands the bar too
 }
 
 ; Remember the last of Write / Keyboard / Dictate used: the tiny bar shows it.
@@ -1152,27 +1244,13 @@ WriteButton(*) {
 }
 TogglePad() => WriteButton()
 
-; Keyboard button: show PenBar's keyboard (or hide it if it is showing).
-KeyboardButton(*) {
-    if padVisible && padMode != "write"
-        HidePad(false)
-    else
-        ShowPad("keys")
-}
-
-; Default button: the Windows touch keyboard, separate from the pad.
-DefaultKbButton(*) {
-    ToggleTouchKeyboard()
-    SetTimer(UpdateKeyboardState, -700)
-}
-
 ; Dictate: Windows voice typing (Win+H) into the app you are using.
 ; Dictate: offline speech recognition that types straight into your app, with
 ; no overlay (Windows' own engine). Tap to start, tap again to stop. Or, if
 ; chosen in the tray menu, Windows voice typing (Win+H).
 DictateButton(*) {
     if dictMode = "windows" {
-        EnsureTarget()
+        EnsureTarget(), ForgetHist()      ; what is said next isn't PenBar's to undo
         Out("#h")
         return
     }
@@ -1186,6 +1264,7 @@ DictationOn() => FileExist(DICT_FLAG) != ""
 
 StartDictation() {
     global dictPid
+    try FileDelete(DICT_FLAG ".error")
     if !dictPid || !ProcessExist(dictPid) {
         if A_IsCompiled {
             try {                         ; FileInstall starts its line so Ahk2Exe bundles the file
@@ -1195,18 +1274,37 @@ StartDictation() {
         } else {
             script := PENBAR_DIR "\dictate.ps1"
         }
-        Run('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' script '" "' DICT_FLAG '" ' ProcessExist(), , "Hide", &dictPid)
+        Run('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' script '" "' DICT_FLAG '" ' ProcessExist() (langChoice = "auto" ? "" : " " langChoice), , "Hide", &dictPid)
     }
     try FileAppend("", DICT_FLAG)
-    EnsureTarget()
+    EnsureTarget(), ForgetHist()
     UpdateBarStates()
+    SetTimer(WatchDictation, 400)
+}
+
+; While dictation is on: has its helper stopped by itself? Then say why
+; instead of leaving the button lit with nothing listening.
+WatchDictation() {
+    if !DictationOn()
+        return SetTimer(WatchDictation, 0)
+    if ProcessExist(dictPid)
+        return
+    reason := ""
+    try reason := FileRead(DICT_FLAG ".error")
+    StopDictation()
+    TrayTip(DictationProblem(reason), "PenBar can't dictate")      ; lib\Util.ahk
 }
 
 StopDictation(quit := false) {
     global dictPid
+    if DictationOn() && !quit
+        ForgetHist()                      ; the last text in the app is what was said
     try FileDelete(DICT_FLAG)
-    if quit && dictPid
+    SetTimer(WatchDictation, 0)
+    if quit && dictPid {
         try ProcessClose(dictPid)
+        dictPid := 0
+    }
     if !quit
         UpdateBarStates()
 }
@@ -1224,6 +1322,7 @@ ShowPad(m := "both") {
     global padVisible, padPrevState
     if !padVisible
         padPrevState := barState                     ; closing the pad goes back to this
+    opening := !padVisible
     if !pad
         BuildPad()
     else
@@ -1233,10 +1332,24 @@ ShowPad(m := "both") {
         SetPadMode(m = "write" || m = "keys" ? m : lastSingle)
     else
         SetPadMode("both")
+    if barFullWithPad
+        SetBarState("full", false)                   ; pad open: the whole toolbar
+    if opening && padOpensAt != "last"
+        PadGoTo(padOpensAt)
     KeepPadOnScreen()
-    SetBarState("full", false)                       ; pad open: the whole toolbar
     RaiseOnTop(true)                                 ; asked for: in front, even of a full-screen app
     TapLog("ShowPad from: " PadCaller())
+}
+
+; Put the pad along the top or bottom edge or at a side of its screen, next to
+; the bar if that is docked there too (lib\Dock.ahk).
+PadGoTo(edge) {
+    WinGetPos(&x, &y, &w, &h, pad)
+    PadWorkArea(&L, &T, &R, &B)
+    WinGetPos(&bx, &by, &bw, &bh, bar)
+    r := PadEdgeRect(edge, {l: L, t: T, r: R, b: B}, x, y, w, h, {l: bx, t: by, r: bx + bw, b: by + bh}, mode)
+    WinMove(r[1], r[2], r[3], r[4], pad)
+    PadLayout()
 }
 
 ; Which functions led here (for the tap log).
@@ -1251,13 +1364,8 @@ PadCaller() {
 ; Work area of the screen the pad is (mostly) on.
 PadWorkArea(&L, &T, &R, &B) {
     WinGetPos(&x, &y, &w, &h, pad)
-    mon := MonitorGetPrimary()
-    loop MonitorGetCount() {
-        MonitorGet(A_Index, &l, &t, &r, &b)
-        if x + w // 2 >= l && x + w // 2 < r && y + h // 2 >= t && y + h // 2 < b
-            mon := A_Index
-    }
-    MonitorGetWorkArea(mon, &L, &T, &R, &B)
+    wa := MonitorAt(x + w // 2, y + h // 2).wa
+    L := wa.l, T := wa.t, R := wa.r, B := wa.b
 }
 
 ; Resize button: drag to resize (an outline follows, the pad is resized once
@@ -1376,10 +1484,6 @@ HidePad(shrink := true) {
 
 SwapPadMode(*) => SetPadMode(padMode = "write" ? "keys" : "write")
 
-; Split button: handwriting on top and the keyboard below, in one pad. Tap
-; again to go back to the single mode used before.
-SplitPadMode(*) => SetPadMode(padMode = "both" ? lastSingle : "both")
-
 ; The pad shows the handwriting area, PenBar's keyboard, or both ("both").
 SetPadMode(m) {
     global padMode, kbWord, lastSingle
@@ -1387,13 +1491,12 @@ SetPadMode(m) {
     if m != "both"
         lastSingle := m
     IniWrite(m, iniFile, "Pad", "mode")
-    SetLastTool(m), ForgetTinyReturn(m)
+    SetLastTool(m)
     keys := (m = "keys")
     SetTimer(DoRecognize, 0), DiscardInk(), HideAlts()
     kbWord := ""
     swapBtn.icon.Text := Chr(IC[keys ? "write" : "keyboard"])        ; offers the other mode
     Tip(swapBtn, keys ? "Switch to handwriting" : "Switch to keyboard")
-    SetActive(splitBtn, m = "both")
     kbPic.Visible := m != "write"
     PadFitMin()
     PadLayout()
@@ -1415,7 +1518,6 @@ BuildPad() {
     padGrip.OnEvent("Click", PadGripClick)
     padMicBtn := MakeButton(pad, "mic",      "", "x0 y0", 0, DictateButton)
     swapBtn   := MakeButton(pad, "keyboard", "", "x0 y0", 0, SwapPadMode)
-    global splitBtn := MakeButton(pad, "@split", "", "x0 y0", 0, SplitPadMode)
     padUndoBtn := MakeButton(pad, "undo",    "", "x0 y0", 0, SmartUndo)
     padRedoBtn := MakeButton(pad, "redo",    "", "x0 y0", 0, SmartRedo)
     closeBtn  := MakeButton(pad, "close",    "", "x0 y0", 0, (*) => (HidePad(), PadDismissed()))
@@ -1423,7 +1525,7 @@ BuildPad() {
     clearBtn  := MakeButton(pad, "clear", "", "x0 y0", 0, ClearPad)
     altBtns := []
     loop 3 {
-        b := MakeButton(pad, "", "", "x0 y0", 110, AltFn(A_Index))
+        b := MakeButton(pad, "", "", "x0 y0", AltW(), AltFn(A_Index))
         ShowButton(b, false)
         altBtns.Push(b)
     }
@@ -1433,7 +1535,6 @@ BuildPad() {
     tabBtn    := MakeButton(pad, "tab",   "", "x0 y0", 0, KeysFn("{Tab}"))
     enterBtn  := MakeButton(pad, "enter", "", "x0 y0", 0, EnterKey)
     Tip(padGrip, "Move (drag)"), Tip(padMicBtn, "Dictate"), Tip(closeBtn, "Close")
-    Tip(splitBtn, "Handwriting and keyboard together")
     Tip(clearBtn, "Clear the ink, or delete the last word"), Tip(padUndoBtn, "Undo"), Tip(padRedoBtn, "Redo")
     Tip(spaceBtn, "Space"), Tip(backBtn, "Backspace"), Tip(tabBtn, "Tab"), Tip(enterBtn, "Enter")
     padMinW := 340
@@ -1457,7 +1558,8 @@ BuildPad() {
         WinMove(, , Max(Integer(padW), mw[1]), Max(Integer(padH), mw[2]), pad)
     }
     WinGetPos(, , &w, &h, pad)
-    MonitorGetWorkArea(, &L, &T, &R, &B)
+    wa := padX = "" || padY = "" ? WorkArea() : MonitorAt(Integer(padX) + w // 2, Integer(padY) + h // 2).wa
+    L := wa.l, T := wa.t, R := wa.r, B := wa.b
     x := (padX = "") ? L + (R - L - w) // 2 : Max(L, Min(Integer(padX), R - w))
     y := (padY = "") ? B - h - 12 : Max(T, Min(Integer(padY), B - h))
     PadLayout()
@@ -1465,7 +1567,7 @@ BuildPad() {
 }
 
 ; Smallest pad: a usable writing / keyboard area below the top row.
-MinPadSize() => PadMinSize(padMode, padTopH, padMinW, PAD_BTN_H, A_ScreenDPI)   ; lib\Util.ahk
+MinPadSize() => PadMinSize(padMode, padTopH, padMinW, PAD_BTN_H, A_ScreenDPI, padKeySide = "left" || padKeySide = "right", kbHeightPct / 100)   ; lib\Util.ahk
 
 
 ; Grow the pad to the minimum size if needed, keeping it on screen.
@@ -1475,22 +1577,23 @@ PadFitMin() {
     if w >= mw[1] && h >= mw[2]
         return
     w := Max(w, mw[1]), h := Max(h, mw[2])
-    MonitorGetWorkArea(, &L, &T, &R, &B)
+    PadWorkArea(&L, &T, &R, &B)
     WinMove(Max(L, Min(x, R - w)), Max(T, Min(y, B - h)), w, h, pad)
 }
 
 ; The pad's buttons are the bar's buttons: the size chosen in Settings, square
 ; when the bar is vertical. Called after the bar is rebuilt.
-BarBtnH() => IsVertical() ? ICON_W : SIZES[btnSize].h
+BarBtnH() => Max(IsVertical() ? ICON_W : BarSize().h, barLabels ? LABEL_FONT * 2 : 0)     ; room for big labels
+AltW() => Round(11 * LABEL_FONT)                  ; a suggestion's width
 PadSyncSize() {
     global PAD_BTN_H, padTopH, kbLayoutKey, kbCacheSize
-    static lastW := 0
+    static lastW := 0, lastFont := 0
     h := BarBtnH()
-    if !pad || (PAD_BTN_H = h && lastW = ICON_W)
+    if !pad || (PAD_BTN_H = h && lastW = ICON_W && lastFont = LABEL_FONT)
         return
-    lastW := ICON_W, PAD_BTN_H := h
+    lastW := ICON_W, lastFont := LABEL_FONT, PAD_BTN_H := h
     padTopH := Round((PAD_BTN_H + 8) * A_ScreenDPI / 96)
-    btns := [padMicBtn, swapBtn, splitBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn,
+    btns := [padMicBtn, swapBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn,
              spaceBtn, backBtn, tabBtn, enterBtn]
     for b in altBtns
         btns.Push(b)
@@ -1498,6 +1601,8 @@ PadSyncSize() {
         b.h := PAD_BTN_H
         if b.icon && !b.HasProp("draw")
             b.icon.SetFont("s" ICON_FONT)
+        if b.label
+            b.label.SetFont("s" LABEL_FONT)
         for c in b.ctrls
             (c = b.icon) ? c.Move(, , ICON_W, PAD_BTN_H) : c.Move(, , , PAD_BTN_H)
         if b.HasProp("draw")
@@ -1509,26 +1614,34 @@ PadSyncSize() {
     PadLayout()
 }
 
-; Top row: [move], then suggestions (+ Clear) or [Clear] ... [close].
+; Top row: [move], then suggestions (+ Clear) or [Clear] ... [close]. Or the
+; other way round, with Close at the left (Settings > Pad).
 PadTopRow() {
     if !pad || !padCwL
         return
     step := ICON_W + 3
-    ; [move] ... [close]: Dictate, Undo and Redo are on the toolbar, which is
-    ; fully shown while the pad is open. Separate panels: [move][switch].
-    for b in [swapBtn, splitBtn, padMicBtn, padUndoBtn, padRedoBtn]
+    ; Dictate, Undo and Redo are on the toolbar, which is fully shown while the
+    ; pad is open; Settings can put them here too. Separate panels: [switch].
+    for b in [swapBtn, padMicBtn, padUndoBtn, padRedoBtn]
         b.icon.Visible := false
-    fixed := padStyle = "separate" ? [padGrip, swapBtn.icon] : [padGrip]
-    for i, c in fixed
-        c.Move(4 + (i - 1) * step, 4, ICON_W, PAD_BTN_H), c.Visible := true
-    closeBtn.icon.Move(padCwL - 4 - ICON_W, 4, ICON_W, PAD_BTN_H), closeBtn.icon.Visible := true
-    limit := padCwL - 4 - ICON_W - 6
-    x := 4 + fixed.Length * step + 6
+    row := [padGrip]
+    if padStyle = "separate"
+        row.Push(swapBtn.icon)
+    for pair in [["mic", padMicBtn], ["undo", padUndoBtn], ["redo", padRedoBtn]]
+        if InArray(padExtras, pair[1])
+            row.Push(pair[2].icon)
+    PlaceAt(c, i, fromLeft) => (c.Move(fromLeft ? 4 + (i - 1) * step : padCwL - 4 - ICON_W - (i - 1) * step, 4, ICON_W, PAD_BTN_H), c.Visible := true)
+    for i, c in row
+        PlaceAt(c, i, !padCloseLeft)
+    PlaceAt(closeBtn.icon, 1, padCloseLeft)
+    ; suggestions and Clear between them
+    x := 4 + (padCloseLeft ? 1 : row.Length) * step + 6
+    limit := padCwL - 4 - (padCloseLeft ? row.Length : 1) * step - 3
     hasAlts := curAlts.Length > 0
     for i, b in altBtns {
-        if hasAlts && i <= curAlts.Length && x + 110 <= limit - (ICON_W + clearBtn.lw + 3) {
-            b.label.Move(x, 4), b.label.Visible := true
-            x += 113
+        if hasAlts && i <= curAlts.Length && x + AltW() <= limit - (ICON_W + clearBtn.lw + 3) {
+            b.label.Move(x, 4, AltW()), b.label.Visible := true
+            x += AltW() + 3
         } else {
             b.label.Visible := false
         }
@@ -1539,14 +1652,16 @@ PadTopRow() {
     ShowButton(clearBtn, showClear)
 }
 
-; Writing pad: Space, Backspace, Tab, Enter along the bottom from the left, on
-; the same line as the resize button (bottom right). Close stays top right.
+; Writing pad: Space, Backspace, Tab, Enter in a row along the bottom, on the
+; same line as the resize button (bottom right), or down one side.
 PadBottomRow() {
     row := [spaceBtn, backBtn, tabBtn, enterBtn]
     show := padMode = "write"
     for i, b in row {
-        if show
-            b.icon.Move(4 + (i - 1) * (ICON_W + 3), padChL - 4 - PAD_BTN_H, ICON_W, PAD_BTN_H)
+        if show {
+            p := PadKeyButtonPos(padKeySide, i, row.Length, padCwL, padChL, ICON_W, PAD_BTN_H)   ; lib\Util.ahk
+            b.icon.Move(p[1], p[2], ICON_W, PAD_BTN_H)
+        }
         ShowButton(b, show)
     }
 }
@@ -1557,7 +1672,7 @@ PlacePadResizer() {
     if !resizeBtn || (!kbCorner && padMode != "write")
         return
     s := 96 / A_ScreenDPI, c := kbCorner
-    if padMode = "write" {                            ; no keyboard: bottom right, on the button row
+    if padMode = "write" || KbOnTop() {               ; no keyboard there: bottom right, on the button row
         w := ICON_W, h := PAD_BTN_H, x := padCwL - 4 - w, y := padChL - 4 - h
     } else {
         x := Round((kbOrigin[1] + c.l) * s), y := Round((kbOrigin[2] + c.t) * s)
@@ -1565,11 +1680,17 @@ PlacePadResizer() {
     }
     if resizeBtn.h != h || !resizeBtn.HasProp("w") || resizeBtn.w != w
         resizeBtn.h := h, resizeBtn.w := w, SetDrawn(resizeBtn, resizeBtn.active ? ACTIVE : BTN)
+    resizeBtn.icon.GetPos(&ox, &oy, &ow, &oh)
+    if resizeBtn.icon.Visible && ox = x && oy = y && ow = w && oh = h
+        return
     resizeBtn.icon.Move(x, y, w, h)
     resizeBtn.icon.Visible := true
     ; above the keyboard picture, so the keyboard (WS_CLIPSIBLINGS) never paints over it
     DllCall("SetWindowPos", "ptr", resizeBtn.icon.Hwnd, "ptr", 0, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x13)
 }
+
+; Combined pad with the keyboard above the writing area?
+KbOnTop() => padMode = "both" && padKeysTop
 
 ; Fit the rows, writing area / keyboard and resize handle to the pad's size.
 PadLayout() {
@@ -1581,11 +1702,12 @@ PadLayout() {
     padCwL := Round(cw * s), chL := Round(ch * s)
     global padChL := chL
     ; "both": the keyboard height follows the width; the writing area gets the rest
-    kbTop := padMode = "both" ? ch - PadKbHeight(cw, ch - padTopH, padSquare, A_ScreenDPI) : padTopH
-    writeRect := {l: 0, t: padTopH, r: cw, b: padMode = "both" ? kbTop : ch}   ; ink goes around the bottom buttons too
-    global kbRect := {l: 0, t: kbTop, r: cw, b: ch}
+    kbh := padMode = "both" ? PadKbHeight(cw, ch - padTopH, padSquare, A_ScreenDPI, kbHeightPct / 100) : ch - padTopH
+    kbTop := KbOnTop() ? padTopH : ch - kbh, kbEnd := kbTop + kbh
+    writeRect := {l: 0, t: KbOnTop() ? kbEnd : padTopH, r: cw, b: padMode != "both" || KbOnTop() ? ch : kbTop}   ; ink goes around the bottom buttons too
+    global kbRect := {l: 0, t: kbTop, r: cw, b: kbEnd}
     PadTopRow(), PadBottomRow()
-    kbPic.Move(0, Round(kbTop * s), padCwL, chL - Round(kbTop * s))
+    kbPic.Move(0, Round(kbTop * s), padCwL, Round(kbEnd * s) - Round(kbTop * s))
     DllCall("GetClientRect", "ptr", kbPic.Hwnd, "ptr", rc)
     nw := NumGet(rc, 8, "int"), nh := NumGet(rc, 12, "int")
     DllCall("ClientToScreen", "ptr", kbPic.Hwnd, "ptr", pt)
@@ -1688,7 +1810,7 @@ OnPointer(wParam, lParam, msg, hwnd) {
         p := ScreenToPad(lParam)
         if !InWriteArea(p)
             return              ; let the system handle it
-        if t = 2 && IsPalm(id)
+        if !MayWrite(t = 2 ? "touch" : "pen", padPenOnly, t = 2 && IsPalm(id))   ; lib\TapRules.ahk
             return 0
         if penId {
             if t = 3 && penIsTouch
@@ -1911,7 +2033,8 @@ InKbArea(p) => p[1] >= kbRect.l && p[1] < kbRect.r && p[2] >= kbRect.t && p[2] <
 ; ---- PenBar keyboard -----------------------------------------------------------
 
 KB_ICONS := Map("dictate", "mic")                     ; a "dictate" key would get the bar's icon
-KB_LAYOUTS := KbLayers(kbLayoutName)                  ; the keys of each screen (lib\Keyboard.ahk)
+kbKeyMap := LoadKeyMap()                              ; the user's own keys (ui\Actions.ahk)
+KB_LAYOUTS := MyKbLayers()                            ; the keys of each screen (lib\Keyboard.ahk)
 
 ; Key: [kind, value, width, label, "dark"]. Kinds: char, back, tab, caps,
 ; enter, shift, page, ctrl, alt, win, fn, layer, emoji, space, send.
@@ -1933,13 +2056,15 @@ CreateKeyboard() {
 ; Work out key rectangles for the current layer and size (keyboard-local pixels).
 LayoutKeys() {
     global kbKeys, kbLayoutKey, kbCenters, kbTemplates
-    key := kbLayer "|" kbW "|" kbH
+    key := kbLayer "|" kbW "|" kbH "|" KbOnTop()
     if kbLayoutKey = key && kbKeys.Length               ; keep the same key objects between redraws
         return
     kbLayoutKey := key
     kbKeys := []
-    lay := KbKeyRects(KB_LAYOUTS[kbLayer], kbW, kbH, KbGap(A_ScreenDPI), Round(ICON_W * A_ScreenDPI / 96))
-    kbKeys := lay.keys
+    lay := KbKeyRects(KbShownRows(KB_LAYOUTS[kbLayer], kbLayer, kbNumberRow), kbW, kbH, KbGap(A_ScreenDPI), KbOnTop() ? 0 : Round(ICON_W * A_ScreenDPI / 96))
+    kbKeys := KbShapeKeys(lay.keys, kbW, kbShape, KbGap(A_ScreenDPI), lay.corner)
+    if kbLayer = "abc" && !kbNumberRow
+        KbAddDigits(kbKeys)
     ; the resize button sits in the bottom row's corner cell, as wide as the move button
     global kbCorner := lay.corner
     if kbLayer = "abc"                                   ; letter centres for swipe typing
@@ -1948,7 +2073,7 @@ LayoutKeys() {
 
 KbKeyOn(key) {
     switch key.k {
-        case "shift": return kbLayer = "abc" && kbShift
+        case "shift": return kbShift
         case "caps":  return kbCaps
         case "ctrl", "alt", "win", "fn": return kbMods[key.k]
         case "dictate": return DictationOn()
@@ -1957,11 +2082,10 @@ KbKeyOn(key) {
 }
 
 ; Letters are capitals when exactly one of Shift / Caps Lock is on.
-KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"]}
+KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"], clear: kbShiftClear, turkish: kbLayoutName = "turkish", auto: kbAuto}
 KbUpper() => KbIsUpper(KbSt())
 
 ; Shift also brings up the symbols on the number / punctuation keys (Shift+2 = @).
-KbShifted(key) => KbIsShifted(key, KbSt())
 
 KbFnKey(key) => KbIsFnKey(key, KbSt())
 
@@ -2027,7 +2151,7 @@ KbStateKey() => kbLayer "|" KbUpper() "|" kbShift "|" kbCaps "|" kbMods["ctrl"] 
 
 KbFont(dc) {
     keyH := kbKeys[1].b - kbKeys[1].t
-    font := DllCall("CreateFontW", "int", -Round(Min(keyH * 0.45, (kbKeys[1].r - kbKeys[1].l) * 0.5)), "int", 0, "int", 0,
+    font := DllCall("CreateFontW", "int", -Round(Min(keyH * 0.45, (kbKeys[1].r - kbKeys[1].l) * 0.5) * kbTextPct / 100), "int", 0, "int", 0,
         "int", 0, "int", 400, "uint", 0, "uint", 0, "uint", 0, "uint", 1, "uint", 0, "uint", 0, "uint", 5, "uint", 0,
         "str", "Segoe UI Symbol", "ptr")
     DllCall("SetBkMode", "ptr", dc, "int", 1)
@@ -2040,10 +2164,11 @@ KbFont(dc) {
 ; Drawn once and kept, so switching screens and typing are instant.
 KbBase() {
     global kbCache, kbCacheSize
-    if kbCacheSize != kbW "x" kbH {
+    size := kbW "x" kbH "x" KbOnTop()
+    if kbCacheSize != size {
         for k, hbm in kbCache
             DllCall("DeleteObject", "ptr", hbm)
-        kbCache := Map(), kbCacheSize := kbW "x" kbH
+        kbCache := Map(), kbCacheSize := size
     }
     key := KbStateKey()
     if kbCache.Has(key)
@@ -2061,7 +2186,7 @@ KbBase() {
     of := DllCall("SelectObject", "ptr", dc, "ptr", font, "ptr")
     rad := Round(8 * A_ScreenDPI / 96)
     for k in kbKeys
-        DrawKbKey(dc, k, KbKeyOn(k) ? ThemeBGR(ACTIVE) : ThemeBGR((k.k = "char" || k.k = "send") && !k.dark ? KEY_BG : KEY_DARK), rc, rad)
+        DrawKbKey(dc, k, KbKeyOn(k) ? ThemeBGR(ACTIVE) : ThemeBGR((k.k = "char" || k.k = "send" || k.k = "act") && !k.dark ? KEY_BG : KEY_DARK), rc, rad)
     DllCall("SelectObject", "ptr", dc, "ptr", of), DllCall("DeleteObject", "ptr", font)
     DllCall("SelectObject", "ptr", dc, "ptr", ob), DllCall("DeleteDC", "ptr", dc)
     return kbCache[key] := hbm
@@ -2085,6 +2210,7 @@ RenderKeyboard() {
     if !kbPic || !kbBmp || padMode = "write"
         return
     LayoutKeys()
+    PlacePadResizer()                                    ; its cell can differ between screens
     base := KbBase()
     src := DllCall("CreateCompatibleDC", "ptr", 0, "ptr")
     os := DllCall("SelectObject", "ptr", src, "ptr", base, "ptr")
@@ -2252,7 +2378,7 @@ KbOnDown(p) {
     }
     kbDown := KbHit(p)
     KbShowPressed()
-    if kbDown && kbDown.k = "back" && kbLayer = "abc" && kbShift > 0 {   ; Shift + Backspace: clear everything
+    if kbDown && kbDown.k = "back" && kbShiftClear && kbLayer = "abc" && kbShift > 0 {   ; Shift + Backspace: clear everything
         kbShift := 0, kbWord := ""
         EnsureTarget(), ForgetHist()
         Out("^a{Delete}")
@@ -2260,7 +2386,7 @@ KbOnDown(p) {
     } else if kbDown && kbDown.k = "back" {           ; backspace acts on press and repeats
         KbBackspace()
         SetTimer(KbRepeat, -450)
-    } else if kbDown && kbDown.k = "char" && KB_ALTS.Has(StrLower(kbDown.v)) {
+    } else if kbDown && kbDown.k = "char" && KbHasAlts(kbDown) {
         SetTimer(KbLongPress, -kbHoldMs)              ; hold for accents
     }
 }
@@ -2330,11 +2456,11 @@ KbOnUp() {
 ; Held a key: show its alternatives above it; slide to one and lift to type it.
 KbLongPress() {
     global kbPopup
-    if !kbDown || kbSwiping || kbDown.k != "char" || !KB_ALTS.Has(StrLower(kbDown.v))
+    if !kbDown || kbSwiping || kbDown.k != "char" || !KbHasAlts(kbDown)
         return
     ; the plain letter comes first, right above your finger, so a hold that
     ; changes nothing still types the normal letter
-    chars := KbAltChars(kbDown.v, KbUpper())
+    chars := KbAltChars(kbDown.v, KbUpper(), kbDown.HasProp("digit") ? kbDown.digit : "", kbLayoutName = "turkish")
     kbPopup := {keys: KbPopupKeys(kbDown, chars, kbW), sel: 1}
     RenderKeyboard()
 }
@@ -2360,54 +2486,75 @@ KbBackspace() {
 KbModsActive() => kbMods["ctrl"] || kbMods["alt"] || kbMods["win"]
 
 ; Ctrl / Alt / Win are sticky: tap one, then the next key is sent with it.
-SendWithMods(keyStr) {
-    pre := KbModPrefix(kbMods)
+; shift: Shift goes with it too (not for a character, which is already the
+; shifted one).
+SendWithMods(keyStr, shift := false) {
+    pre := KbModPrefix(kbMods) (shift ? "+" : "")
     EnsureTarget(), ForgetHist()
     Out(pre keyStr)
     kbMods["ctrl"] := false, kbMods["alt"] := false, kbMods["win"] := false
+    KbShiftUsed()
+}
+
+; Shift was for one key. On the F keys and arrows screen it stays on until it
+; is tapped again, so Shift + arrows can select more than one character.
+KbShiftUsed() {
+    global kbShift
+    if kbShift = 1 && kbLayer != "sym2"
+        kbShift := 0
 }
 
 KbTypeChar(c) {
     global kbWord, kbShift
     if KbModsActive()
         return SendWithMods("{" c "}")
+    if HistValid() && PunctAttaches(c, hist, autoSpace) && !hist[-1].HasProp("typed") {
+        InsertText(c)                                 ; after a swiped, picked or handwritten word: "hello. "
+        kbWord := ""
+        KbShiftUsed(), HideAlts()
+        return
+    }
     TypeChar(c)
-    kbWord := KbWordAfter(kbWord, c)
-    if kbShift = 1
-        kbShift := 0
+    done := kbWord, kbWord := KbWordAfter(kbWord, c)
+    if kbWord = ""
+        LearnWord(done)
+    KbShiftUsed()
     ShowCompletions()
 }
 
 KbPress(key) {
-    global kbShift, kbLastShift, kbLayer, kbWord, kbCaps
-    mods := KbModsActive()
+    global kbShift, kbLastShift, kbLayer, kbWord, kbCaps, kbAuto
+    if kbAuto && !HistValid()                         ; the cursor has moved since that sentence ended
+        kbAuto := false
+    mods := KbModsActive(), shifted := kbShift > 0
     switch key.k {
         case "char":
             if KbFnKey(key) {                         ; Fn + number row: F1..F12
                 kbMods["fn"] := false
-                SendWithMods("{F" KB_FN_KEYS[key.v] "}")
+                SendWithMods("{F" KB_FN_KEYS[key.v] "}", shifted)
                 kbWord := ""
                 HideAlts()
                 return
             }
             KbTypeChar(KbKeyChar(key, KbSt()))
+        case "act":                                   ; a key of the user's own
+            RunAction(key.v)
+            KbShiftUsed()
         case "send":                                  ; F keys, arrows, Home / End...
-            if mods {
-                SendWithMods(key.v)
-            } else {
-                EnsureTarget(), ForgetHist()
-                Out(key.v)
-            }
-            kbWord := ""
+            SendWithMods(key.v, shifted)
             HideAlts()
         case "shift":
             ; tap = next letter flips case, double-tap = Caps Lock on
-            r := KbShiftTap(kbShift, kbCaps, kbLastShift, A_TickCount)
+            if kbAuto && kbLayer = "abc" {            ; no capital here after all
+                kbAuto := false
+                return
+            }
+            r := kbLayer = "abc" ? KbShiftTap(kbShift, kbCaps, kbLastShift, A_TickCount) : [!kbShift, kbCaps]
             kbShift := r[1], kbCaps := r[2], kbLastShift := A_TickCount
         case "caps":
             kbCaps := !kbCaps, kbShift := 0
         case "page":
-            kbLayer := (kbLayer = "sym") ? "sym2" : "sym"
+            kbLayer := (kbLayer = "sym") ? "sym2" : "sym", kbShift := 0
         case "dictate":
             DictateButton()
         case "undo":
@@ -2416,8 +2563,9 @@ KbPress(key) {
         case "redo":
             SmartRedo()
         case "space", "enter", "tab":
-            if mods {
-                SendWithMods("{" key.k "}")
+            LearnWord(kbWord)
+            if mods || (shifted && key.k != "space") {   ; Shift+Enter: a new line in a chat; Shift+Tab: back
+                SendWithMods("{" key.k "}", shifted)
             } else if key.k = "space" {
                 SpaceKey()
             } else if key.k = "enter" {
@@ -2459,20 +2607,6 @@ TypeChar(c) {
 
 ; ---- word list, suggestions and swipe typing (lib\Words.ahk) -----------------
 
-LoadWords() {
-    if A_IsCompiled {
-        try {                             ; FileInstall starts its line so Ahk2Exe bundles the file
-            FileInstall("words.txt", A_AppData "\PenBar\words.txt", 1)
-        }
-        path := A_AppData "\PenBar\words.txt"
-    } else {
-        path := PENBAR_DIR "\words.txt"
-    }
-    try return ParseWordList(FileRead(path, "UTF-8"))
-    return []
-}
-
-
 ; While typing a word on the keyboard, offer up to 3 completions.
 ShowCompletions() {
     global curAlts, altMode
@@ -2480,7 +2614,7 @@ ShowCompletions() {
         HideAlts()
         return
     }
-    curAlts := Completions(WORDS, kbWord, altBtns.Length), altMode := "complete"
+    curAlts := Completions(WORDS, kbWord, altBtns.Length, WORD_KEYS, wordLang), altMode := "complete"
     ShowAlts()
 }
 
@@ -2492,9 +2626,11 @@ ClearPad(*) {
     hadInk := strokes.Length || curStroke
     SetTimer(DoRecognize, 0), DiscardInk()
     if !hadInk {
+        EnsureTarget()
+        if !HistValid()                             ; the cursor has moved: never delete what is there now
+            kbWord := ""
         if kbWord != "" {
             n := StrLen(kbWord), kbWord := ""
-            EnsureTarget()
             Out("{Backspace " n "}")
             HistTrimTyped(hist, n)
         } else if hist.Length && HistValid() {
@@ -2509,6 +2645,8 @@ CompletionPick(i) {
     global kbWord, hist
     w := curAlts[i]
     EnsureTarget()
+    if !HistValid()                                 ; the cursor has moved: the word isn't there any more
+        return ForgetHist()
     n := StrLen(kbWord)
     if n
         Out("{Backspace " n "}")
@@ -2526,14 +2664,14 @@ SwipeType(path) {
     best := SwipeGuesses(path)
     if !best.Length
         return
-    cap := kbShift > 0
+    cap := kbShift > 0 || kbAuto
     if kbShift = 1
         kbShift := 0
     kbWord := ""
-    InsertText(kbCaps ? StrUpper(best[1]) : DisplayWord(best[1], cap))
+    InsertText(kbCaps ? StrUpper(best[1]) : DisplayWord(best[1], cap, wordLang))
     curAlts := []
     loop best.Length - 1
-        curAlts.Push(DisplayWord(best[A_Index + 1], cap))
+        curAlts.Push(DisplayWord(best[A_Index + 1], cap, wordLang))
     altMode := "swipe"
     ShowAlts()
     RenderKeyboard()
@@ -2634,7 +2772,7 @@ DoRecognize() {
                 arr[(i - 1) * 2] := Round(p[1] * k), arr[(i - 1) * 2 + 1] := Round(p[2] * k)
             ink.CreateStroke(arr, ComValue(0, 0))
         }
-        ctx := ComObject("msinkaut.InkRecognizerContext")
+        ctx := InkContext()                          ; ui\Words.ahk
         ctx.Strokes := ink.Strokes
         st := Buffer(4, 0)
         res := ctx.Recognize(ComValue(0x4003, st.Ptr))
@@ -2650,6 +2788,7 @@ DoRecognize() {
     }
     if text != "" {
         InsertText(text)
+        LearnText(text)
         kbWord := ""                                 ; a word half-typed on the keyboard has ended
         curAlts := alts, altMode := "ink"
         ShowAlts()
@@ -2765,7 +2904,6 @@ BackspaceKey(*) {
     }
 }
 
-SpaceKey(*) => TypeTracked(" ", "{Space}")
 EnterKey(*) => TypeTracked("`n", "{Enter}")
 
 TypeTracked(str, keys) {
@@ -2789,12 +2927,13 @@ MarkHist() {
     histWin := outHook ? -1 : WinExist("A"), histTick := A_TickCount
     if !outHook
         SetTimer(RecordCaret, -150)
+    UpdateAutoCap()
 }
 
 ForgetHist() {
-    global hist, redoStack, histWin
-    hist := [], redoStack := [], histWin := 0
-    HideAlts()
+    global hist, redoStack, histWin, kbWord
+    hist := [], redoStack := [], histWin := 0, kbWord := ""
+    HideAlts(), UpdateAutoCap()
 }
 
 RecordCaret() {
@@ -2803,8 +2942,11 @@ RecordCaret() {
 }
 
 ; PenBar only undoes its own words while you are still in the same spot:
-; same window, no physical typing since, and the text cursor has not moved.
+; same window, no physical typing since, no tap in the app (TapHookProc; many
+; apps don't say where their cursor is) and the text cursor has not moved.
 HistValid() {
+    if DictationOn()                            ; what is said lands after what PenBar typed
+        return false
     if outHook                                  ; under test: the test's text box never moves
         return histWin != 0
     if !histWin || WinExist("A") != histWin
@@ -2831,8 +2973,10 @@ TrackActive() {
     global lastWin
     try {
         h := WinExist("A")
-        if h && h != bar.Hwnd && !(pad && h = pad.Hwnd) && WinGetClass(h) != "Shell_TrayWnd"
-            lastWin := h
+        if !h || h = bar.Hwnd || (pad && h = pad.Hwnd) || WinGetClass(h) = "Shell_TrayWnd" || h = lastWin
+            return
+        lastWin := h
+        AppChanged(h)                                ; ui\Profiles.ahk
     }
 }
 
@@ -2921,6 +3065,8 @@ TapHookProc(nCode, wParam, lParam) {
             DllCall("GetCursorInfo", "ptr", ci)          ; flag 2: cursor hidden for pen / touch input
             down := {x: x, y: y, t: A_TickCount, kind: kind, extra: extra, hidden: NumGet(ci, 4, "uint") & 2,
                 own: OwnWindowAt(x, y)}
+            if !down.own
+                SetTimer(TappedElsewhere, -1)        ; not in here: the hook must answer at once
         } else if down {
             d := down, down := 0
             d.dx := x - d.x, d.dy := y - d.y, d.ms := A_TickCount - d.t
@@ -2929,6 +3075,13 @@ TapHookProc(nCode, wParam, lParam) {
         }
     }
     return DllCall("CallNextHookEx", "ptr", 0, "int", nCode, "ptr", wParam, "ptr", lParam, "ptr")
+}
+
+; A tap in another app may have moved its text cursor: what PenBar typed is
+; no longer just before it, so Undo, Clear and suggestions must not delete there.
+TappedElsewhere() {
+    if histWin || kbWord != "" || curAlts.Length
+        ForgetHist()
 }
 
 ; Is the window under the point one of PenBar's (bar, pad, popups)? Checked
@@ -2947,7 +3100,7 @@ OwnWindowAt(x, y) {
 TabletMode() => DllCall("GetSystemMetrics", "int", 0x2003) = 0
 
 ; The decisions themselves are in lib\TapRules.ahk (covered by tests\run-tests.ahk).
-TapOptions() => {autoOpen: autoOpen, openOnClick: openOnClick, tabletOnly: tabletOnly, tablet: TabletMode()}
+TapOptions() => TapOptionsWith({autoOpen: autoOpen, openOnClick: openOnClick, tabletOnly: tabletOnly, tablet: TabletMode()}, activeProfile)
 
 OnTapUp(d) {
     global dismissedEl, padFieldSeen
@@ -3064,21 +3217,6 @@ ToggleAutoOpen(*) {
     IniWrite(autoOpen, iniFile, "Pad", "openOnTap"), UpdateTrayChecks()
 }
 
-; Opens/closes the Windows touch keyboard (opens in the layout used last).
-ToggleTouchKeyboard() {
-    tabTip := A_ProgramFiles "\Common Files\microsoft shared\ink\TabTip.exe"
-    if !ProcessExist("TabTip.exe") && FileExist(tabTip) {
-        try Run(tabTip)
-        Sleep(400)
-    }
-    try {
-        tip := ComObject("{4ce576fa-83dc-4F88-951c-9d0782b4e376}", "{37c994e7-432b-4834-a2f7-dce1f13b834b}")
-        ComCall(3, tip, "ptr", DllCall("GetDesktopWindow", "ptr"))
-    } catch {
-        Out("#^o")
-    }
-}
-
 
 ; ============================================================================
 ; App buttons
@@ -3181,6 +3319,8 @@ PresetResolve(p, refresh := false) {
 AppFn(app) => (*) => LaunchApp(app)
 
 LaunchApp(app) {
+    if !app.preset && (act := ButtonAction(app.target, app.args))
+        return RunAction(act)
     r := AppLaunchInfo(app)
     ok := r && RunApp(r)
     if !ok && app.preset {                           ; moved or reinstalled: look for it again
@@ -3256,6 +3396,7 @@ InstallOnTopHook() {
 OnTopEvent(hook, event, hwnd, idObject, idChild, thread, time) {
     if idObject != 0                                 ; OBJID_WINDOW only
         return
+    SetTimer(TrackActive, -10)
     SetTimer(RaiseOnTop, -100)                       ; once the new window is in front
     SetTimer(RaiseOnTopLate, -700)                   ; and again, for apps that raise themselves late
 }
@@ -3267,7 +3408,7 @@ RaiseOnTop(force := false) {
     global onTopYielded
     fg := DllCall("GetForegroundWindow", "ptr")
     yielded := false
-    for g in [bar, padVisible ? pad : 0] {
+    for g in [bar, padVisible ? pad : 0, barTucked ? barTab : 0] {
         if !g
             continue
         try {
@@ -3321,7 +3462,7 @@ CoveredByFullscreen(h, fg) {
 ; Every change applies at once and is saved; the tray menu has the same toggles.
 ; ============================================================================
 
-settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0
+settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0, arrangeGui := 0, lettersGui := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0, settingsHotkey := 0, settingsLearned := 0
 
 ShowSettings() {
     global settingsGui, settingsStatus, settingsDl
@@ -3332,89 +3473,140 @@ ShowSettings() {
     g := Gui("+AlwaysOnTop -MinimizeBox", "PenBar Settings")
     g.SetFont("s10", "Segoe UI")
     g.MarginX := 14, g.MarginY := 12
-    tabs := g.AddTab3("w460 h560", ["General", "Toolbar", "Apps", "Pad", "Typing", "Customise"])
+    tabs := g.AddTab3("w476 h560", ["General", "Toolbar", "Apps", "Pad", "Keyboard", "Typing", "Customise"])
 
     ; ---- Toolbar
     tabs.UseTab(2)
-    g.AddCheckbox("Section x30 y50 Checked" barLabels, "Show labels next to the icons").OnEvent("Click", (c, *) => SetBarLabels(c.Value))
-    g.AddText("xs y+10", "Button size:")
-    sizes := ["tiny", "small", "normal", "large"]
-    g.AddDropDownList("x+8 yp-4 w120 Choose" IndexOf(sizes, btnSize), ["Tiny", "Small", "Normal", "Large"]).OnEvent("Change", (c, *) => SetButtonSize(sizes[c.Value]))
+    g.AddCheckbox("Section x30 y48 Checked" barLabels, "Show labels next to the icons").OnEvent("Click", (c, *) => SetBarLabels(c.Value))
+    g.AddText("xs y+10 w70", "Position:")
+    names := []
+    for p in BAR_PLACES
+        names.Push(p[3])
+    global settingsPlace := g.AddDropDownList("x+2 yp-4 w160 Choose" BarPlace(), names)
+    settingsPlace.OnEvent("Change", (c, *) => SetBarPlace(c.Value))
+    g.AddText("x+14 yp+4 w40", "Size:")
+    sizes := ["tiny", "small", "normal", "large", "xlarge"]
+    g.AddDropDownList("x+2 yp-4 w130 Choose" IndexOf(sizes, btnSize), ["Tiny", "Small", "Normal", "Large", "Extra large"]).OnEvent("Change", (c, *) => SetButtonSize(sizes[c.Value]))
     g.AddText("xs y+10", "Rows (horizontal bar) or columns (vertical bar):")
     g.AddDropDownList("x+8 yp-4 w50 Choose" barLines, ["1", "2", "3"]).OnEvent("Change", (c, *) => SetBarLines(c.Value))
-    g.AddCheckbox("xs y+10 Checked" autoMin, "Minimize the bar when the keyboard is attached").OnEvent("Click", (c, *) => (c.Value != autoMin && ToggleAutoMin()))
-    g.AddText("xs y+16 Section", "Buttons:")
+    g.AddText("xs y+10", "Settings, Dock and Move buttons:")
+    g.AddDropDownList("x+8 yp-4 w180 Choose" (barCtlFirst ? 2 : 1), ["At the end", "At the start"]).OnEvent("Change", (c, *) => SetBarFlag("barCtlFirst", "controlsFirst", c.Value = 2))
+    g.AddCheckbox("xs y+8 Checked" barStayFull, "Keep the whole toolbar open when the pad is closed").OnEvent("Click", (c, *) => SetStayFull(c.Value))
+    g.AddCheckbox("xs y+6 Checked" barFullWithPad, "Show the whole toolbar when the pad opens").OnEvent("Click", (c, *) => SetBarFlag("barFullWithPad", "fullWithPad", c.Value))
+    g.AddCheckbox("xs y+6 Checked" autoMin, "Minimize the bar when the keyboard is attached").OnEvent("Click", (c, *) => (c.Value != autoMin && ToggleAutoMin()))
+    g.AddText("xs y+12 Section", "Buttons:")
+    g.AddButton("x+10 yp-6 w150 h26", "Change the order...").OnEvent("Click", (*) => ShowArrange())
     BarItemTable(g)
 
     ; ---- Apps
     tabs.UseTab(3)
     g.AddText("Section x30 y50 w420", "Tick the apps to show on the toolbar, then tap one there to open it. "
-        . "Add your own programs with Add app. Apps that aren't on this PC are left off the toolbar.")
-    global settingsApps := g.AddListView("xs y+8 w420 h390 Checked -Multi NoSortHdr", ["App", "Status"])
+        . "Add app adds a program. Add button makes one that types text, presses a shortcut or opens a website.")
+    global settingsApps := g.AddListView("xs y+8 w430 r12 Checked -Multi NoSortHdr", ["App", "Status"])
     settingsApps.OnEvent("ItemCheck", AppsCheck)
     AppsFill()
-    g.AddButton("xs y+10 w100", "Add app...").OnEvent("Click", (*) => ShowAddApp())
-    g.AddButton("x+6 yp w80", "Remove").OnEvent("Click", (*) => AppsRemove())
-    g.AddButton("x+6 yp w90", "Move up").OnEvent("Click", (*) => AppsMove(-1))
-    g.AddButton("x+6 yp w90", "Move down").OnEvent("Click", (*) => AppsMove(1))
+    g.AddButton("xs y+8 w139", "Add app...").OnEvent("Click", (*) => ShowAddApp())
+    g.AddButton("x+6 yp w139", "Add button...").OnEvent("Click", (*) => EditButton())
+    g.AddButton("x+6 yp w140", "Edit...").OnEvent("Click", (*) => AppsEdit())
+    g.AddButton("xs y+6 w139", "Move up").OnEvent("Click", (*) => AppsMove(-1))
+    g.AddButton("x+6 yp w139", "Move down").OnEvent("Click", (*) => AppsMove(1))
+    g.AddButton("x+6 yp w140", "Remove").OnEvent("Click", (*) => AppsRemove())
+    g.AddButton("xs y+6 w430", "Settings for one app...").OnEvent("Click", (*) => ShowProfiles())
 
     ; ---- Pad
     tabs.UseTab(4)
     g.AddText("Section x30 y50", "Layout:")
     g.AddRadio("xs+8 y+6 Checked" (padStyle = "combined"), "Combined: handwriting above the keyboard (default)").OnEvent("Click", (*) => SetPadStyle("combined"))
     g.AddRadio("xs+8 y+6 Checked" (padStyle = "separate"), "Separate: switch between handwriting and keyboard").OnEvent("Click", (*) => SetPadStyle("separate"))
-    g.AddCheckbox("xs y+18 Checked" autoOpen, "Open the pad when tapping a text field").OnEvent("Click", (c, *) => (c.Value != autoOpen && ToggleAutoOpen()))
+    g.AddCheckbox("xs y+12 Checked" padKeysTop, "Combined: put the keyboard above the handwriting").OnEvent("Click", (c, *) => SetPadOption("padKeysTop", "keyboardOnTop", c.Value))
+    g.AddText("xs y+16 w170", "Key buttons:")
+    AddChoice(g, "x+8 yp-4 w200", PAD_KEY_SIDES, padKeySide, (v) => SetPadOption("padKeySide", "keyButtons", v))
+    g.AddText("xs y+4 w420 cGray", "(Space, Backspace, Tab and Enter on the separate handwriting panel)")
+    g.AddText("xs y+12 w170", "Close button:")
+    AddChoice(g, "x+8 yp-4 w200", [[0, "Right"], [1, "Left"]], padCloseLeft, (v) => SetPadOption("padCloseLeft", "closeLeft", v))
+    g.AddText("xs y+12", "Also on the pad, next to Move:")
+    for pair in [["mic", "Dictate button"], ["undo", "Undo button"], ["redo", "Redo button"]]
+        g.AddCheckbox((A_Index = 1 ? "xs+8 y+6" : "x+14 yp") " Checked" InArray(padExtras, pair[1]), pair[2]).OnEvent("Click", PadExtraFn(pair[1]))
+    g.AddText("xs y+14 w170", "The pad opens:")
+    AddChoice(g, "x+8 yp-4 w200", PAD_PLACES, padOpensAt, (v) => SetPadOption("padOpensAt", "opensAt", v))
+    g.AddCheckbox("xs y+18 Checked" padPenOnly, "Write with the pen only: fingers and palms leave no ink").OnEvent("Click", (c, *) => SetPadOption("padPenOnly", "penOnly", c.Value))
+    g.AddCheckbox("xs y+8 Checked" autoOpen, "Open the pad when tapping a text field").OnEvent("Click", (c, *) => (c.Value != autoOpen && ToggleAutoOpen()))
     g.AddCheckbox("xs y+8 Checked" tabletOnly, "Only in tablet mode (not with the keyboard attached)").OnEvent("Click", (c, *) => SetTabletOnly(c.Value))
     g.AddCheckbox("xs y+8 Checked" openOnClick, "Mouse clicks on a text field open it too").OnEvent("Click", (c, *) => (c.Value != openOnClick && ToggleOpenOnClick()))
 
-    ; ---- Typing
+    ; ---- Keyboard
     tabs.UseTab(5)
-    g.AddCheckbox("Section x30 y50 Checked" autoSpace, "Add a space after each word").OnEvent("Click", (c, *) => (c.Value != autoSpace && ToggleAutoSpace()))
+    g.AddText("Section x30 y54 w150", "Letters:")
+    global settingsLayout := AddChoice(g, "x+8 yp-4 w240", KB_LAYOUT_LIST, kbLayoutName, PickKbLayout)
+    g.AddButton("xs+158 y+6 w240 h28", "Edit my own letters...").OnEvent("Click", (*) => ShowLetterRows())
+    g.AddButton("xs+158 y+6 w240 h28", "Change what keys do...").OnEvent("Click", (*) => ShowMyKeys())
+    g.AddText("xs y+14 w150", "Shape:")
+    AddChoice(g, "x+8 yp-4 w240", KB_SHAPES, kbShape, SetKbShape)
+    g.AddCheckbox("xs y+14 Checked" kbNumberRow, "Show the number row (without it, hold a top letter for its digit)").OnEvent("Click", (c, *) => SetNumberRow(c.Value))
+    g.AddCheckbox("xs y+8 Checked" kbHints, "Show the Shift symbol in the corner of a key").OnEvent("Click", (c, *) => SetKbHints(c.Value))
+    g.AddText("xs y+16 w150", "Hold a key for accents:")
+    names := [], holds := [], pick := 1
+    for ms, name in HOLD_DELAYS
+        names.Push(name), holds.Push(ms), pick := ms = kbHoldMs ? names.Length : pick
+    g.AddDropDownList("x+8 yp-4 w240 Choose" pick, names).OnEvent("Change", (c, *) => SetHoldDelay(holds[c.Value]))
+    AddSlider(g, "Key height:", 70, 160, 5, kbHeightPct, "%", SetKeyHeight)
+    AddSlider(g, "Key text size:", 60, 150, 5, kbTextPct, "%", SetKeyText)
+
+    ; ---- Typing
+    tabs.UseTab(6)
+    g.AddText("Section x30 y54 w150", "Language:")
+    langs := [["auto", "Same as Windows"]]
+    langs.Push(LANGUAGES*)
+    AddChoice(g, "x+8 yp-4 w240", langs, langChoice, SetLanguage)
+    g.AddText("xs y+4 w420 cGray", "(Word suggestions, swiping, handwriting and offline dictation.)")
+    g.AddCheckbox("xs y+16 Checked" autoCaps, "Start sentences with a capital").OnEvent("Click", (c, *) => SetAutoCaps(c.Value))
+    g.AddCheckbox("xs y+8 Checked" spaceTwice, "Space twice types a full stop").OnEvent("Click", (c, *) => SetDoubleSpace(c.Value))
+    g.AddCheckbox("xs y+8 Checked" learnWords, "Learn the words I use often").OnEvent("Click", (c, *) => SetLearnWords(c.Value))
+    global settingsLearned := g.AddButton("x+12 yp-5 w190 h28", ForgetLabel())
+    settingsLearned.OnEvent("Click", (*) => ForgetWords())
+    g.AddText("xs y+4 w420 cGray", "(Kept in a file on this PC only. Words typed into password boxes are never learned.)")
+    g.AddCheckbox("xs y+16 Checked" autoSpace, "Add a space after each word").OnEvent("Click", (c, *) => (c.Value != autoSpace && ToggleAutoSpace()))
     g.AddCheckbox("xs y+8 Checked" undoWord, "Undo outside the pad deletes the last word (not Ctrl+Z)").OnEvent("Click", (c, *) => (c.Value != undoWord && ToggleUndoWord()))
     g.AddText("xs y+16", "Type handwriting after a pause of:")
     names := [], delayList := [], pick := 1
     for ms, name in DELAYS
         names.Push(name), delayList.Push(ms), pick := ms = delayMs ? names.Length : pick
     g.AddDropDownList("x+8 yp-4 w150 Choose" pick, names).OnEvent("Change", (c, *) => SetDelay(delayList[c.Value]))
+    g.AddCheckbox("xs y+14 Checked" kbShiftClear, "Shift + Backspace clears the whole text box").OnEvent("Click", (c, *) => SetShiftClear(c.Value))
     g.AddText("xs y+16", "Dictation:")
     dmodes := ["offline", "windows"]
     g.AddDropDownList("x+8 yp-4 w330 Choose" IndexOf(dmodes, dictMode),
         ["Instant, offline (types straight into your app)", "Windows voice typing (Win+H)"]).OnEvent("Change", (c, *) => SetDictMode(dmodes[c.Value]))
 
     ; ---- Customise
-    tabs.UseTab(6)
+    tabs.UseTab(7)
     g.AddText("Section x30 y54 w150", "Theme:")
-    names := [], pick := 1
-    for t in THEME_LIST
-        names.Push(t[2]), pick := t[1] = themeName ? A_Index : pick
-    g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetTheme(THEME_LIST[c.Value][1]))
-    g.AddText("xs y+18 w150", "Keyboard layout:")
-    names := [], pick := 1
-    for l in KB_LAYOUT_LIST
-        names.Push(l[2]), pick := l[1] = kbLayoutName ? A_Index : pick
-    g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetKbLayout(KB_LAYOUT_LIST[c.Value][1]))
-    g.AddCheckbox("xs y+14 Checked" kbHints, "Show the Shift symbol in the corner of a key").OnEvent("Click", (c, *) => SetKbHints(c.Value))
-    g.AddText("xs y+16 w150", "Hold a key for accents:")
-    names := [], holds := [], pick := 1
-    for ms, name in HOLD_DELAYS
-        names.Push(name), holds.Push(ms), pick := ms = kbHoldMs ? names.Length : pick
-    g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetHoldDelay(holds[c.Value]))
-    g.AddText("xs y+22 w150", "Ink colour:")
-    names := [], pick := 1
-    for c in INK_COLORS
-        names.Push(c[2]), pick := c[1] = inkColorName ? A_Index : pick
-    g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetInk("inkColor", INK_COLORS[c.Value][1]))
-    g.AddText("xs y+14 w150", "Ink thickness:")
-    names := [], pick := 1
-    for wd in INK_WIDTHS
-        names.Push(wd[2]), pick := wd[1] = inkWidthName ? A_Index : pick
-    g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetInk("inkWidth", INK_WIDTHS[c.Value][1]))
+    global settingsTheme := AddChoice(g, "x+8 yp-4 w240", THEME_LIST, themeName, SetTheme)
+    g.AddText("xs y+10 w150", "My own colours:")
+    g.AddButton("x+8 yp-4 w117 h28", "Background...").OnEvent("Click", (*) => SetCustomColor("customBack", PickColor(THEMES["custom"].bg)))
+    g.AddButton("x+6 yp w117 h28", "Highlight...").OnEvent("Click", (*) => SetCustomColor("customAccent", PickColor(THEMES["custom"].active)))
+    g.AddText("xs y+18 w150", "Ink colour:")
+    global settingsInk := AddChoice(g, "x+8 yp-4 w150", INK_COLORS, inkColorName, (v) => SetInk("inkColor", v))
+    g.AddButton("x+6 yp-1 w84 h28", "Pick...").OnEvent("Click", (*) => SetCustomInk(PickColor(BgrHex(INK_COLORS[-1][3]))))
+    g.AddText("xs y+10 w150", "Ink thickness:")
+    AddChoice(g, "x+8 yp-4 w240", INK_WIDTHS, inkWidthName, (v) => SetInk("inkWidth", v))
+    AddSlider(g, "Toolbar size:", 60, 200, 5, barScale, "%", SetBarScale)
+    AddSlider(g, "Label text size:", 7, 18, 1, LABEL_FONT, " pt", SetLabelSize)
+    AddSlider(g, "Toolbar when not used:", 20, 100, 5, barOpacity, "%", SetBarOpacity)
+    g.AddText("xs+158 y+2 w260 cGray", "(100% is solid; less fades it after 3 seconds)")
+    g.AddCheckbox("xs y+12 Checked" barAutoHide, "Tuck a docked toolbar into the edge when it isn't used").OnEvent("Click", (c, *) => SetBarAutoHide(c.Value))
 
     ; ---- General
     tabs.UseTab(1)
     g.AddCheckbox("Section x30 y50 Checked" startup, "Start PenBar with Windows").OnEvent("Click", (c, *) => (c.Value != startup && ToggleStartup()))
     fs := g.AddCheckbox("xs y+8 w420 Checked" fsYield, "Let full-screen apps (videos, games) cover PenBar")
     fs.OnEvent("Click", (c, *) => SetFsYield(c.Value))
+    g.AddText("xs y+22 w210", "Shortcut that opens the pad:")
+    global settingsHotkey := g.AddButton("x+8 yp-5 w200 h28", padHotkey = "" ? "None" : ShortcutName(padHotkey))
+    settingsHotkey.OnEvent("Click", (*) => EditPadHotkey())
+    g.AddText("xs y+12 w210", "Pen's top button opens the pad:")
+    AddChoice(g, "x+8 yp-4 w200", PEN_BUTTONS, penButton, SetPenButton)
+    g.AddText("xs y+4 w420 cGray", "(For Bluetooth pens whose button can open apps in Windows' pen settings.)")
     g.AddText("xs y+22", "Updates:")
     g.AddCheckbox("xs y+8 Checked" updCheck, "Check for updates automatically (once a day)").OnEvent("Click", (c, *) => SetUpdateCheck(c.Value))
     g.AddButton("xs y+14 w150", "Check now").OnEvent("Click", (*) => CheckForUpdate(false))
@@ -3425,30 +3617,73 @@ ShowSettings() {
         settingsDl.Visible := true
     g.AddText("xs y+24", "PenBar " PENBAR_VERSION)
     g.AddLink("xs y+4", '<a href="' PENBAR_URL '">' PENBAR_URL '</a>')
+    g.AddText("xs y+8 w420", "If you like PenBar, please give it a star on GitHub. It helps other people find it.")
+    g.AddButton("xs y+14 w150", "Exit PenBar").OnEvent("Click", (*) => ExitApp())
 
     tabs.UseTab()
     g.AddButton("x14 y584 w80", "Import...").OnEvent("Click", (*) => ImportSettings())
     g.AddButton("x+8 yp w80", "Export...").OnEvent("Click", (*) => ExportSettings())
     g.AddButton("x+8 yp w130", "Reset to defaults").OnEvent("Click", (*) => ResetSettings())
-    g.AddButton("x386 y584 w88 Default", "Close").OnEvent("Click", (*) => CloseSettings())
-    g.OnEvent("Close", (*) => CloseSettings())
-    g.OnEvent("Escape", (*) => CloseSettings())
+    g.AddButton("x402 y584 w88 Default", "Close").OnEvent("Click", (*) => AfterEvent(CloseSettings))
+    g.OnEvent("Close", (*) => AfterEvent(CloseSettings))
+    g.OnEvent("Escape", (*) => AfterEvent(CloseSettings))
     settingsGui := g
     g.Show()
 }
 
+; Run fns once the event handler that calls this has ended. Every handler that
+; closes or rebuilds its own window must do it this way: destroying a window
+; while one of its handlers runs damages memory, and PenBar crashes a little
+; later somewhere else ("Invalid memory read/write").
+AfterEvent(fns*) {
+    Critical("On")                                   ; the timer waits for the handler to end
+    SetTimer(RunAll, -1)
+    RunAll() {
+        for fn in fns
+            fn()
+    }
+}
+
+; A drop-down list for a setting: choices are [value, name], fn gets the value.
+AddChoice(g, opt, choices, value, fn) {
+    names := [], pick := 1
+    for c in choices
+        names.Push(c[2]), pick := c[1] = value ? A_Index : pick
+    ddl := g.AddDropDownList(opt " Choose" pick, names)
+    ddl.OnEvent("Change", (c, *) => fn(choices[c.Value][1]))
+    return ddl
+}
+; A slider with its value beside it. fn gets the value when it is let go.
+AddSlider(g, label, lo, hi, step, value, unit, fn) {
+    g.AddText("xs y+14 w150", label)
+    sl := g.AddSlider("x+2 yp-4 w196 h28 NoTicks Range" lo "-" hi " Line" step " Page" step, value)
+    txt := g.AddText("x+4 yp+4 w50", value unit)
+    sl.OnEvent("Change", Changed)
+    return sl
+    Changed(c, *) {
+        v := ClampInt(Round(c.Value / step) * step, lo, hi)
+        if c.Value != v
+            c.Value := v
+        txt.Text := v unit
+        fn(v)
+    }
+}
+BgrHex(n) => Format("{:02X}{:02X}{:02X}", n & 0xFF, (n >> 8) & 0xFF, (n >> 16) & 0xFF)
+PadExtraFn(id) => (c, *) => SetPadExtra(id, c.Value)
+
 ; Rebuilt each time it opens, so it always matches the tray menu.
 CloseSettings() {
-    global settingsGui, settingsStatus, settingsDl, settingsApps
-    CloseAddApp()
+    global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace, settingsLayout, settingsTheme, settingsInk, settingsHotkey, settingsLearned
+    CloseAddApp(), CloseArrange(), CloseLetterRows(), CloseMyKeys(), CloseActionForm(), CloseProfiles()
     if settingsGui
         settingsGui.Destroy()
-    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0
+    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0, settingsHotkey := 0, settingsLearned := 0
 }
 
 ; The bar's buttons, each with a box for the toolbar and one for the minimal
 ; view (the bar while the pad is closed), in two halves side by side. Settings
-; always stays on the toolbar; Minimize is only for the toolbar.
+; always stays on the toolbar; Minimize is the button that shows the whole
+; toolbar again in the minimal view.
 BAR_SETTING_ROWS() {
     rows := []
     for i, it in BAR_ITEMS
@@ -3472,7 +3707,7 @@ BarItemTable(g) {
         g.AddText("xs+" (x0 + 8) " ys+" (y + 1) " w92", r[2])
         tb := g.AddCheckbox("xs+" (x0 + 123) " ys+" y " w16 h20 Checked" BarItemOn(r[1]) (r[1] = "settings" ? " Disabled" : ""))
         tb.OnEvent("Click", BarItemFn(r[1], false))
-        mn := g.AddCheckbox("xs+" (x0 + 179) " ys+" y " w16 h20 Checked" MinimalItemOn(r[1]) (r[1] = "minimize" ? " Disabled" : ""))
+        mn := g.AddCheckbox("xs+" (x0 + 179) " ys+" y " w16 h20 Checked" MinimalItemOn(r[1]))
         mn.OnEvent("Click", BarItemFn(r[1], true))
         settingsItemBoxes[r[1]] := [tb, mn]
     }
@@ -3484,6 +3719,20 @@ SetMinimalPen(on) {
     global minimalPen := !!on
     IniWrite(minimalPen, iniFile, "Bar", "minimalPen")
     BuildBar()
+}
+
+; One of the toolbar's yes / no settings: its variable, its name in PenBar.ini.
+SetBarFlag(name, key, on) {
+    global barCtlFirst, barFullWithPad, barStayFull
+    %name% := !!on
+    IniWrite(%name%, iniFile, "Bar", key)
+    BuildBar()
+}
+
+SetStayFull(on) {
+    SetBarFlag("barStayFull", "stayFull", on)
+    if !padVisible
+        SetBarState(on ? "full" : "tiny", false)
 }
 
 SetMinimizeBtn(on) {
@@ -3510,8 +3759,25 @@ SetMinimalButton(icon, on) {
 }
 
 SetButtonSize(sz) {
-    global btnSize := sz, ICON_W := SIZES[sz].w, ICON_FONT := SIZES[sz].font
+    global btnSize := sz
     IniWrite(sz, iniFile, "Bar", "buttonSize")
+    ApplyBarSize()
+}
+
+SetBarScale(pct) {
+    global barScale := pct
+    IniWrite(pct, iniFile, "Bar", "sizePercent")
+    ApplyBarSize()
+}
+
+SetLabelSize(pt) {
+    global LABEL_FONT := pt
+    IniWrite(pt, iniFile, "Bar", "textSize")
+    ApplyBarSize()
+}
+
+ApplyBarSize() {
+    global ICON_W := BarSize().w, ICON_FONT := BarSize().font
     BuildBar()                                       ; resizes the pad's buttons too
 }
 
@@ -3522,6 +3788,21 @@ SetPadStyle(st) {
     IniWrite(st, iniFile, "Pad", "style")
     if pad
         SetPadMode(st = "separate" ? lastSingle : "both")
+}
+
+; One of the pad's layout settings: its variable, its name in PenBar.ini.
+SetPadOption(name, key, value) {
+    global padKeysTop, padKeySide, padCloseLeft, padOpensAt, padPenOnly
+    %name% := value
+    IniWrite(value, iniFile, "Pad", key)
+    if pad
+        PadFitMin(), PadLayout()
+}
+
+SetPadExtra(id, on) {
+    global padExtras := ListSet(padExtras, id, on)
+    IniWrite(JoinList(padExtras), iniFile, "Pad", "extraButtons")
+    PadTopRow()
 }
 
 SetTabletOnly(on) {
@@ -3555,7 +3836,8 @@ AppsFill(sel := 0) {
         return
     lv.Opt("-Redraw"), lv.Delete()
     for i, a in apps {
-        st := a.preset ? (PresetResolve(a.preset) ? "Built in" : "Built in, not found on this PC") : "Your app"
+        st := a.preset ? (PresetResolve(a.preset) ? "Built in" : "Built in, not found on this PC")
+            : (act := ButtonAction(a.target, a.args)) ? ActionHint(act) : "Your app"
         lv.Add((a.on ? "Check" : "") (i = sel ? " Select Focus Vis" : ""), a.name, st)
     }
     lv.ModifyCol(1, 190), lv.ModifyCol(2, 200)
@@ -3578,8 +3860,104 @@ AppsMove(d) {
         return
     a := apps[row], apps[row] := apps[to], apps[to] := a
     SaveApps()
-    BuildBar()
+    if barOrder.Length {                             ; an order of your own: the apps swap places in it too
+        ids := []
+        for a in apps
+            ids.Push(a.id)
+        SaveBarOrder(ReorderApps(barOrder, ids))
+    } else {
+        BuildBar()
+    }
     AppsFill(to)
+}
+
+; ---- the order of the toolbar's buttons ----------------------------------------
+; A list of every button in order, with a line for each gap between groups.
+
+SaveBarOrder(order) {
+    global barOrder := order
+    IniWrite(JoinList(order), iniFile, "Bar", "order")
+    BuildBar()
+}
+
+ResetBarOrder() {
+    global barOrder := []
+    try IniDelete(iniFile, "Bar", "order")
+    BuildBar()
+}
+
+ButtonName(id) {
+    if id = "-"
+        return "—————  (gap)"
+    for it in BAR_ITEMS
+        if it[1] = id
+            return it[2] (InArray(barHidden, id) ? "  (hidden)" : "")
+    return id = "add" ? "+ Add app" (appAddBtn ? "" : "  (hidden)") : (i := AppIndex(id)) ? apps[i].name : id
+}
+
+ShowArrange() {
+    global arrangeGui, arrangeList
+    if arrangeGui
+        return arrangeGui.Show()
+    d := Gui("+AlwaysOnTop -MinimizeBox" (settingsGui ? " +Owner" settingsGui.Hwnd : ""), "Toolbar order")
+    d.SetFont("s10", "Segoe UI")
+    d.MarginX := 14, d.MarginY := 12
+    d.AddText("w330", "Pick a button, then move it. A gap separates groups of buttons.")
+    arrangeList := d.AddListView("w330 h400 -Multi -Hdr", ["Button"])
+    d.AddButton("w105 h34 Section", "Move up").OnEvent("Click", (*) => ArrangeMove(-1))
+    d.AddButton("x+6 yp w105 h34", "Move down").OnEvent("Click", (*) => ArrangeMove(1))
+    d.AddButton("x+6 yp w108 h34", "Add a gap").OnEvent("Click", (*) => ArrangeGap(true))
+    d.AddButton("xs y+6 w105 h34", "Remove gap").OnEvent("Click", (*) => ArrangeGap(false))
+    d.AddButton("x+6 yp w105 h34", "Reset order").OnEvent("Click", (*) => (ResetBarOrder(), ArrangeFill()))
+    d.AddButton("x+6 yp w108 h34 Default", "Done").OnEvent("Click", (*) => AfterEvent(CloseArrange))
+    d.OnEvent("Close", (*) => AfterEvent(CloseArrange)), d.OnEvent("Escape", (*) => AfterEvent(CloseArrange))
+    arrangeGui := d
+    ArrangeFill()
+    d.Show()
+}
+
+ArrangeFill(sel := 0) {
+    arrangeList.Opt("-Redraw"), arrangeList.Delete()
+    for i, id in CurrentOrder()
+        arrangeList.Add(i = sel ? "Select Focus Vis" : "", ButtonName(id))
+    arrangeList.Opt("+Redraw")
+}
+
+ArrangeMove(d) {
+    row := arrangeList.GetNext(0), order := CurrentOrder()
+    if !row || row + d < 1 || row + d > order.Length
+        return
+    id := order[row], order := MoveEntry(order, row, d)
+    SaveBarOrder(order)
+    if id != "-"                                     ; tidying may have dropped a gap at an end
+        for i, x in CurrentOrder()
+            if x = id
+                return ArrangeFill(i)
+    ArrangeFill(Min(row + d, CurrentOrder().Length))
+}
+
+; Add a gap below the picked button, or remove the picked gap.
+ArrangeGap(add) {
+    row := arrangeList.GetNext(0), order := CurrentOrder()
+    if !row || (!add && order[row] != "-")
+        return
+    add ? order.InsertAt(row + 1, "-") : order.RemoveAt(row)
+    SaveBarOrder(TidyGaps(order))
+    ArrangeFill(add ? row : Min(row, CurrentOrder().Length))
+}
+
+CloseArrange() {
+    global arrangeGui
+    if arrangeGui
+        arrangeGui.Destroy()
+    arrangeGui := 0
+}
+
+AppsEdit() {
+    row := AppsSelected()
+    if row && ButtonAction(apps[row].target, apps[row].args)
+        return EditButton(row)
+    MsgBox("Pick a button you made with Add button. For an app, remove it and add it again.", "PenBar", "Iconi Owner" settingsGui.Hwnd)
 }
 
 AppsRemove() {
@@ -3596,13 +3974,13 @@ AppsRemove() {
     AppsFill(Min(row, apps.Length))
 }
 
-AddCustomApp(name, target) {
+AddCustomApp(name, target, args := "") {
     n := 1
     while IniRead(iniFile, "Apps", "custom" n, "") != "" || AppIndex("custom" n)
         n++
     id := "custom" n
-    IniWrite(AppEntryString(name, target), iniFile, "Apps", id)
-    apps.Push({id: id, name: name, target: target, args: "", preset: 0, on: true})
+    IniWrite(AppEntryString(name, target, args), iniFile, "Apps", id)
+    apps.Push({id: id, name: name, target: target, args: args, preset: 0, on: true})
     SaveApps()
     BuildBar()
     AppsFill(apps.Length)
@@ -3631,9 +4009,9 @@ ShowAddApp() {
     nm := d.AddEdit("w400")
     d.AddButton("w190", "Browse for a program...").OnEvent("Click", Browse)
     d.AddButton("x+8 yp w95 Default", "Add").OnEvent("Click", AddIt)
-    d.AddButton("x+8 yp w95", "Cancel").OnEvent("Click", (*) => CloseAddApp())
-    d.OnEvent("Close", (*) => CloseAddApp())
-    d.OnEvent("Escape", (*) => CloseAddApp())
+    d.AddButton("x+8 yp w95", "Cancel").OnEvent("Click", (*) => AfterEvent(CloseAddApp))
+    d.OnEvent("Close", (*) => AfterEvent(CloseAddApp))
+    d.OnEvent("Escape", (*) => AfterEvent(CloseAddApp))
     st := {all: SortedByName(InstalledApps(true)), shown: [], target: ""}
     q.OnEvent("Change", Fill)
     lv.OnEvent("ItemSelect", Picked)
@@ -3670,8 +4048,7 @@ ShowAddApp() {
             return MsgBox("Pick an app from the list, or browse for a program.", "Add an app", "Iconi")
         name := Trim(nm.Value) != "" ? Trim(nm.Value) : "App"
         target := st.target
-        CloseAddApp()
-        AddCustomApp(name, target)
+        AfterEvent(CloseAddApp, AddCustomApp.Bind(name, target))
     }
 }
 
@@ -3688,13 +4065,91 @@ CloseAddApp() {
 SetKbLayout(name) {
     global kbLayoutName := KbLayoutId(name)
     IniWrite(kbLayoutName, iniFile, "Keyboard", "layout")
-    KB_LAYOUTS["abc"] := KbAbcRows(kbLayoutName)
+    ReloadKeys()
+}
+
+; The height of the keys and the size of their text, in percent.
+SetKeyHeight(pct) {
+    global kbHeightPct := pct
+    IniWrite(pct, iniFile, "Keyboard", "keyHeight")
+    if pad
+        PadFitMin(), PadLayout()
+}
+
+SetKeyText(pct) {
+    global kbTextPct := pct
+    IniWrite(pct, iniFile, "Keyboard", "keyText")
     RedrawKeyboard()
 }
+
+SetKbShape(shape) {
+    global kbShape := shape
+    IniWrite(shape, iniFile, "Keyboard", "shape")
+    RedrawKeyboard()
+}
+
+SetNumberRow(on) {
+    global kbNumberRow := !!on
+    IniWrite(kbNumberRow, iniFile, "Keyboard", "numberRow")
+    RedrawKeyboard()
+}
+
+; Your own letters: three rows typed into a small window.
+ShowLetterRows() {
+    global lettersGui
+    if lettersGui
+        return lettersGui.Show()
+    d := Gui("+AlwaysOnTop -MinimizeBox" (settingsGui ? " +Owner" settingsGui.Hwnd : ""), "My own keyboard layout")
+    d.SetFont("s10", "Segoe UI")
+    d.MarginX := 14, d.MarginY := 12
+    d.AddText("w360", "Type the keys of each letter row, from left to right. Accented letters and punctuation are fine.")
+    edits := []
+    loop 3 {
+        d.AddText("xm y+10 w60", "Row " A_Index ":")
+        edits.Push(d.AddEdit("x+6 yp-3 w294", JoinChars(KbLetterRow(kbLayoutName, A_Index))))
+    }
+    d.AddButton("xm y+14 w110 h34 Default", "Use it").OnEvent("Click", UseIt)
+    d.AddButton("x+8 yp w110 h34", "Cancel").OnEvent("Click", (*) => AfterEvent(CloseLetterRows))
+    d.OnEvent("Close", (*) => AfterEvent(CloseLetterRows)), d.OnEvent("Escape", (*) => AfterEvent(CloseLetterRows))
+    lettersGui := d
+    d.Show()
+    UseIt(*) {
+        p := ParseLetterRows(edits[1].Value " " edits[2].Value " " edits[3].Value)
+        if p.problem != "" {
+            d.Opt("+OwnDialogs")
+            return MsgBox(p.problem, "My own keyboard layout", "Iconi")
+        }
+        AfterEvent(CloseLetterRows, UseLetterRows.Bind(p.rows))
+    }
+}
+
+UseLetterRows(rows) {
+    KB_LETTER_ROWS["custom"] := rows
+    IniWrite(rows[1] " " rows[2] " " rows[3], iniFile, "Keyboard", "customRows")
+    SetKbLayout("custom")
+    if settingsLayout
+        settingsLayout.Choose(KB_LAYOUT_LIST.Length)
+}
+
+CloseLetterRows() {
+    global lettersGui
+    if lettersGui
+        lettersGui.Destroy()
+    lettersGui := 0
+}
+
+; A layout picked in Settings ("My own": its letters are asked for first).
+PickKbLayout(name) => name = "custom" && !KB_LETTER_ROWS.Has("custom") ? ShowLetterRows() : SetKbLayout(name)
 
 SetKbHints(on) {
     global kbHints := !!on
     IniWrite(kbHints, iniFile, "Keyboard", "keyHints")
+    RedrawKeyboard()
+}
+
+SetShiftClear(on) {
+    global kbShiftClear := !!on
+    IniWrite(kbShiftClear, iniFile, "Keyboard", "shiftClear")
     RedrawKeyboard()
 }
 
@@ -3727,6 +4182,41 @@ SetThemeColors() {
     KEY_BG := t.key, KEY_DARK := t.keyDark, KEY_POPUP := t.popup, KEY_HINT := t.hint, THEME_INK := t.ink
 }
 
+; Windows' colour picker, starting at hex: the colour picked, or "".
+PickColor(hex) {
+    static saved := Buffer(64, 0xFF)
+    p := A_PtrSize, cc := Buffer(p = 8 ? 72 : 36, 0)
+    NumPut("uint", cc.Size, cc, 0), NumPut("ptr", settingsGui ? settingsGui.Hwnd : 0, cc, p)
+    NumPut("uint", ThemeBGR(hex), cc, 3 * p), NumPut("ptr", saved.Ptr, cc, 4 * p)
+    NumPut("uint", 0x3, cc, 5 * p)                   ; CC_RGBINIT | CC_FULLOPEN
+    if !DllCall("comdlg32\ChooseColorW", "ptr", cc)
+        return ""
+    c := NumGet(cc, 3 * p, "uint")
+    return Format("{:02X}{:02X}{:02X}", c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF)
+}
+
+; key: "customBack" or "customAccent". The theme changes to the user's own.
+SetCustomColor(key, hex) {
+    if !IsColor(hex)
+        return
+    t := THEMES["custom"]
+    THEMES["custom"] := CustomTheme(key = "customBack" ? hex : t.bg, key = "customAccent" ? hex : IniRead(iniFile, "General", "customAccent", t.active))
+    IniWrite(hex, iniFile, "General", key)
+    SetTheme("custom")
+    if settingsTheme
+        settingsTheme.Choose(THEME_LIST.Length)
+}
+
+SetCustomInk(hex) {
+    if !IsColor(hex)
+        return
+    IniWrite(hex, iniFile, "Pad", "inkCustom")
+    INK_COLORS[-1][3] := ThemeBGR(hex)
+    SetInk("inkColor", "custom")
+    if settingsInk
+        settingsInk.Choose(INK_COLORS.Length)
+}
+
 SetTheme(id) {
     global themeName := ThemeId(id)
     IniWrite(themeName, iniFile, "General", "theme")
@@ -3742,7 +4232,7 @@ RefreshTheme() {
         return
     pad.BackColor := PAD_BG
     padGrip.Opt("Background" BTN), padGrip.SetFont("c" FG), padGrip.Redraw()
-    btns := [padMicBtn, swapBtn, splitBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn, spaceBtn, backBtn, tabBtn, enterBtn, resizeBtn]
+    btns := [padMicBtn, swapBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn, spaceBtn, backBtn, tabBtn, enterBtn, resizeBtn]
     for b in altBtns
         btns.Push(b)
     for b in btns
@@ -3763,6 +4253,10 @@ RefreshTheme() {
 
 ; Windows switched between light and dark: follow it when the theme is "Match Windows".
 OnSettingChange(wParam, lParam, *) {
+    if wParam = 0x2F                                 ; SPI_SETWORKAREA: the taskbar moved or changed size
+        return OnDisplayChange()
+    if lParam && StrGet(lParam) = "ConvertibleSlateMode"      ; folded into a tablet, or back
+        return CheckPosture()
     if themeName != "system" || !lParam || StrGet(lParam) != "ImmersiveColorSet"
         return
     if SystemUsesLight() != themeLight
@@ -4036,16 +4530,16 @@ SetDelay(ms) {
 }
 
 ResetPositions(*) {
-    global barX := "", barY := "", dockY := "", dockX := "", padX := "", padY := ""
-    for k in ["x", "y", "dockY", "dockX"]
+    global barX := "", barY := "", dockY := "", dockX := "", padX := "", padY := "", barMonitor := ""
+    for k in ["x", "y", "dockY", "dockX", "monitor"]
         try IniDelete(iniFile, "Bar", k)
     for k in ["x", "y"]
         try IniDelete(iniFile, "Pad", k)
     BuildBar()
     if pad {
         WinGetPos(, , &w, &h, pad)
-        MonitorGetWorkArea(, &L, &T, &R, &B)
-        WinMove(L + (R - L - w) // 2, B - h - 12, , , pad)
+        wa := WorkArea()
+        WinMove(wa.l + (wa.r - wa.l - w) // 2, wa.b - h - 12, , , pad)
     }
 }
 
@@ -4068,3 +4562,9 @@ SaveAll(*) {
         }
     }
 }
+
+#Include ui\Actions.ahk
+#Include ui\Hotkeys.ahk
+#Include ui\Idle.ahk
+#Include ui\Profiles.ahk
+#Include ui\Words.ahk

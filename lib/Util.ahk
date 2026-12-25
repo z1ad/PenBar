@@ -16,6 +16,14 @@ IndexOf(arr, v) {
     return 1
 }
 
+; Is v the value of one of choices ([value, name] each)?
+IsListed(choices, v) {
+    for c in choices
+        if c[1] = v
+            return true
+    return false
+}
+
 ; arr with v in it (on) or not (off), as a new array; empty entries dropped.
 ListSet(arr, v, on) {
     out := []
@@ -31,6 +39,13 @@ JoinList(arr) {
     s := ""
     for x in arr
         s .= (s = "" ? "" : ",") x
+    return s
+}
+
+JoinChars(arr) {
+    s := ""
+    for x in arr
+        s .= x
     return s
 }
 
@@ -52,21 +67,43 @@ PAD_MIN_INK := 60, KB_ASPECT := 0.36, KB_MAX_H := 230
 
 ; Smallest pad [w, h] for a mode: a usable writing / keyboard area below the
 ; top row (topH physical), minW and btnH logical. The writing pad has its keys
-; (Space, Backspace, Tab, Enter, resize) in one row along the bottom.
-PadMinSize(mode, topH, minW, btnH, dpi) {
+; (Space, Backspace, Tab, Enter, resize) in one row along the bottom, or in a
+; column (column) down one side.
+PadMinSize(mode, topH, minW, btnH, dpi, column := false, kbScale := 1) {
     k := dpi / 96
     w := Round(minW * k)
-    h := mode = "both" ? topH + Round(PAD_MIN_INK * k) + Min(Round(w * KB_ASPECT), Round(KB_MAX_H * k))
+    h := mode = "both" ? topH + Round(PAD_MIN_INK * k) + Round(Min(w * KB_ASPECT, KB_MAX_H * k) * kbScale)
        : mode = "keys" ? topH + Round(170 * k)
+       : column ? topH + Round((5 * (btnH + 3) + 4) * k)
        : topH + Round(PAD_MIN_INK * k) + Round((btnH + 8) * k)
     return [w + 2, h + 2]
 }
 
+; Where key button i of n goes on a writing pad cw x ch (logical pixels), for
+; buttons w x h: [x, y]. The resize button keeps the bottom right corner.
+PadKeyButtonPos(side, i, n, cw, ch, w, h) {
+    m := 4, step := w + 3, y := ch - m - h
+    switch side {
+        case "left":  return [m, ch - m - h - (n - i) * (h + 3)]
+        case "right": return [cw - m - w, ch - m - h - (n - i + 1) * (h + 3)]
+        case "bottomcenter": return [Max(m, (cw - n * step + 3) // 2) + (i - 1) * step, y]
+        case "bottomright":  return [cw - m - w - (n - i + 1) * step, y]
+    }
+    return [m + (i - 1) * step, y]
+}
+
+; Button sizes at pct percent (Settings > Customise), never too small to tap.
+ScaledSize(size, pct) => {w: Max(18, Round(size.w * pct / 100)), h: Max(22, Round(size.h * pct / 100)), font: Max(7, Round(size.font * pct / 100))}
+
+; A number from the settings file, kept between lo and hi.
+ClampInt(n, lo, hi) => Max(lo, Min(hi, n))
+
+; kbScale: taller or shorter keys, from Settings.
 ; Keyboard height in the combined pad: set by its width cw, so the keys keep
 ; their shape; whatever is left of avail goes to the writing area.
-PadKbHeight(cw, avail, square, dpi) {
+PadKbHeight(cw, avail, square, dpi, kbScale := 1) {
     k := dpi / 96
-    want := square ? SquareKbHeight(cw, dpi) : Min(Round(cw * KB_ASPECT), Round(KB_MAX_H * k))
+    want := square ? SquareKbHeight(cw, dpi) : Round(Min(cw * KB_ASPECT, KB_MAX_H * k) * kbScale)
     return Max(Round(90 * k), Min(want, avail - Round(PAD_MIN_INK * k)))
 }
 
@@ -77,6 +114,16 @@ SquareKbHeight(cw, dpi) {
     gap := KbGap(dpi)
     keyW := (cw - gap) / 14 - gap
     return Round(5 * keyW + 6 * gap)
+}
+
+; Why offline dictation stopped by itself, for the user (reason: dictate.ps1's).
+DictationProblem(reason) {
+    switch Trim(reason, " `t`r`n") {
+        case "microphone": return "No microphone was found. Plug one in, or allow desktop apps to use it in Windows Settings > Privacy > Microphone."
+        case "language":   return "Windows has no offline speech recognition for the chosen language. Add it in Windows Settings > Time & language > Speech."
+        case "speech":     return "Windows' offline speech recognition isn't installed on this PC. Use Windows voice typing instead (Settings > Typing)."
+    }
+    return "Offline dictation stopped unexpectedly. Tap Dictate to try again."
 }
 
 ; ---- update check ------------------------------------------------------------------

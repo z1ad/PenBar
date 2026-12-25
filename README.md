@@ -33,8 +33,8 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
   using.
 - Up to three suggestions appear at the top. Tap one to fix a misread word.
 - **Undo and Redo work word by word** for anything you wrote on the pad.
-- Your palm can rest on the screen. Touches outside the writing area are
-  ignored, and you can write with a pen or a finger.
+- Your palm can rest on the screen. Write with a pen or a finger, or choose
+  pen only in Settings → Pad.
 - Space, Backspace, Tab and Enter buttons sit along the bottom, and you can
   write around them.
 - Uses the handwriting recognizer built into Windows, so it works offline.
@@ -50,6 +50,14 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 - **Ctrl, Alt and Win** keys stay on for the next key, so shortcuts like
   Ctrl+S or Alt+F4 work.
 - An emoji button opens the Windows emoji panel.
+- **16 languages** for suggestions, swiping and handwriting: English, Czech,
+  Danish, Dutch, Finnish, French, German, Hungarian, Italian, Norwegian,
+  Polish, Portuguese, Romanian, Spanish, Swedish and Turkish.
+- **Make it yours** (Settings → Keyboard): 12 letter layouts or your own,
+  split or one-handed, bigger keys, no number row. **Change what any key
+  does**: another symbol, a saved text or web address, a shortcut, a website.
+- Capitals at the start of a sentence, Space twice for a full stop, and (if you
+  turn it on) your own words among the suggestions. They stay on your PC.
 
 ### ✍️⌨️ Both at once
 - The pad shows the writing area on top and the keyboard below, so you can
@@ -72,20 +80,29 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 - **Backspace · Tab · Enter**
 - **Last App** (Alt+Tab) · **Task View** · **Screenshot**
 - Your **app buttons**, and an optional **Minimize** button
-- Every button can be hidden, or added to the minimal view (Settings → Toolbar).
+- **Buttons of your own** that type a text, press a shortcut or open a website
+- Every button can be hidden, moved, or added to the minimal view
+  (Settings → Toolbar).
 
 ### 📐 Fits your screen
 - **Dock** to the left, right, top or bottom edge, or let it float. Drag it
   away from an edge to float it, or back to an edge to dock it again.
 - **Horizontal or vertical**, **labels on or off**, and **minimize** to a
   compact strip. The arrow points the way it opens.
-- **Settings** (the gear on the bar): labels, tiny / small / normal / large buttons,
+- **Settings** (the gear on the bar): labels, five button sizes,
   which buttons the toolbar and the minimal view show, one combined pad or
   separate handwriting and keyboard panels, and checking GitHub for updates.
-  The **Customise** tab picks the theme, the keyboard layout (QWERTY, AZERTY,
-  QWERTZ, Dvorak or Colemak), Shift symbols on the keys, ink colour and
-  thickness, and how long to hold a key for accents. **Export** and **Import** copy your settings to another device (bar
-  and pad positions stay with each screen); **Reset to defaults** starts over.
+  The **Customise** tab picks the theme or your own colours, the ink, the exact
+  size of the buttons, and whether the toolbar fades or tucks into the edge
+  while you don't use it. **Export** and **Import** copy your settings to
+  another device (bar and pad positions stay with each screen); **Reset to
+  defaults** starts over.
+- **Arrange the pad** (Settings → Pad): the keyboard above or below the
+  handwriting, buttons on the side you like, and where it opens.
+- **Settings for one app** (Settings → Apps): other buttons in OneNote than in
+  Chrome, or no toolbar at all in your video player.
+- **Open the pad with a shortcut** of your choice, or with the top button of a
+  Bluetooth pen (Settings → General).
 - **App buttons** (Settings → Apps): tick built-in buttons for Claude, ChatGPT,
   Antigravity, Paint, Whiteboard, OneNote, Notepad, Terminal and more (all off until
   you tick them), or add any program from the Start menu or a file, straight
@@ -97,7 +114,8 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 - **Resize** the pad by dragging its corner, or tap the corner to shrink it to
   the smallest size.
 - **Themes**: follows Windows light or dark mode, or pick Blue, Green,
-  Purple, Pink, Orange, Yellow, Silver or Black in Settings → Customise.
+  Purple, Pink, Orange, Yellow, Silver, Black or your own colours in
+  Settings → Customise.
 - The pad and keyboard **never take focus**, so your cursor stays where it was.
 - **Auto-minimizes** when you attach a keyboard and expands again in tablet
   mode. It can start with Windows.
@@ -150,8 +168,8 @@ Use this if you want to read or change the code.
 3. Double-click `PenBar.ahk`. Settings are saved in `PenBar.ini` next to it.
 
 PenBar adds itself to Windows startup the first time it runs. To stop that,
-untick **Start with Windows** in the tray menu. To quit, right-click the tray
-icon and choose **Exit**.
+untick **Start with Windows** in the tray menu. To quit, choose
+**Exit PenBar** in Settings, or right-click the tray icon and choose **Exit**.
 
 ## Tips
 
@@ -194,12 +212,21 @@ Setting names can differ slightly between Windows 11 versions.
 ## Building the app
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\AutoHotkey\Compiler\Ahk2Exe.exe" /in PenBar.ahk /out dist\PenBar.exe /base "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey64.exe"
+.\build.ps1
 ```
 
+This needs AutoHotkey v2 with its compiler, Ahk2Exe, and makes
+`dist\PenBar.exe` and its SHA-256 checksum. GitHub Actions does the same for
+every push. To release, change the version (twice) at the top of `PenBar.ahk`,
+add its section to `CHANGELOG.md` and push a tag such as `v1.3.0`: a draft
+release with the exe and the checksum is waiting on GitHub a few minutes later.
+
 The version, icon and file details come from the `;@Ahk2Exe-` lines at the
-top of `PenBar.ahk`. `words.txt` (the word list for suggestions and swipe) and
-`dictate.ps1` (offline dictation) are bundled into the exe.
+top of `PenBar.ahk`. `words.txt` and `words\` (the word lists for suggestions
+and swipe) and `dictate.ps1` (offline dictation) are bundled into the exe.
+
+The code: `PenBar.ahk` is the app, `lib\` holds decisions without side effects
+(unit tested), and `ui\` holds newer parts of the app, one feature per file.
 
 ## Tests
 
@@ -214,16 +241,21 @@ Three suites, all in `tests\`:
   import / export / reset. The keys PenBar types are caught by a fake text
   box, so it needs no mouse or keyboard and doesn't touch your own settings.
 - **`desktop.ahk`**: what only real input can show: typing into another app,
-  undo there, clicking a text field to open the pad, the Windows touch
-  keyboard and a live update check. Run it by hand on an unlocked desktop
+  undo there, clicking a text field to open the pad, and a live update
+  check. Run it by hand on an unlocked desktop
   with your own PenBar closed, and leave the mouse alone for half a minute.
 
-The first two run on every push (GitHub Actions), or locally:
+The first two run on every push (GitHub Actions). Locally, `run-all.ps1` runs
+both in a minute or two:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\run-all.ps1
+```
+
+And the one to run by hand:
 
 ```powershell
 $ahk = "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey64.exe"
-& $ahk /ErrorStdOut tests\run-tests.ahk | Write-Output
-& $ahk /ErrorStdOut tests\e2e.ahk | Write-Output
 & $ahk /ErrorStdOut tests\desktop.ahk | Write-Output
 ```
 
@@ -238,4 +270,5 @@ If PenBar makes your tablet nicer to use, a ⭐ helps other people find it.
 
 ## License
 
-PenBar is free and open source under the [MIT License](LICENSE).
+PenBar is free and open source under the [MIT License](LICENSE). The word
+lists in `words\` are under [CC BY-SA 4.0](words/LICENSE.txt).

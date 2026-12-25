@@ -15,23 +15,30 @@ WORD_DISPLAY := Map("i", "I", "im", "I'm", "ive", "I've", "id", "I'd", "dont", "
     "microsoft", "Microsoft", "google", "Google")
 
 ; How a word from the list is typed: its apostrophes and capitals put back,
-; and a capital first letter when the user started the word with one.
-DisplayWord(w, capital := false) {
-    d := WORD_DISPLAY.Has(w) ? WORD_DISPLAY[w] : w
-    return capital ? StrUpper(SubStr(d, 1, 1)) SubStr(d, 2) : d
+; and a capital first letter when the user started the word with one. Only the
+; English list needs them put back; other lists have the words as they are
+; written.
+DisplayWord(w, capital := false, lang := "en") {
+    d := lang = "en" && WORD_DISPLAY.Has(w) ? WORD_DISPLAY[w] : w
+    return capital ? KbCapital(SubStr(d, 1, 1), lang = "tr") SubStr(d, 2) : d
 }
 
 ; Up to n longer words that start with what has been typed (the list is most
-; common first). A capital first letter is kept.
-Completions(words, typed, n) {
-    pre := StrLower(StrReplace(typed, "'"))
-    res := []
+; common first). A capital first letter is kept. Accents may be left out:
+; "ecol" and "écol" both find "école", and "ete" finds "été".
+; keys: the words as WordKey gives them, when they aren't plain a to z.
+Completions(words, typed, n, keys := 0, lang := "en") {
+    exact := StrLower(StrReplace(StrReplace(typed, "’", "'"), "'"))
+    pre := WordKey(typed), res := []
     if pre = "" || n < 1
         return res
-    cap := SubStr(typed, 1, 1) ~= "[A-Z]"
-    for w in words {
-        if StrLen(w) > StrLen(pre) && SubStr(w, 1, StrLen(pre)) == pre {
-            res.Push(DisplayWord(w, cap))
+    accents := !(exact == pre), len := StrLen(pre)
+    cap := !(SubStr(typed, 1, 1) == StrLower(SubStr(typed, 1, 1)))
+    for i, w in words {
+        k := keys ? keys[i] : w
+        if SubStr(k, 1, len) == pre && !(StrLower(w) == exact)
+            && (!accents || SubStr(StrLower(StrReplace(w, "'")), 1, StrLen(exact)) == exact) {
+            res.Push(DisplayWord(w, cap, lang))
             if res.Length = n
                 break
         }
@@ -39,11 +46,30 @@ Completions(words, typed, n) {
     return res
 }
 
-; The word list file: one word a line, lower case, each once, in order.
-ParseWordList(text) {
+; Letters with an accent, as the plain letters people type instead.
+WORD_FOLD := Map()
+for pair in [["a", "àáâãäåāăą"], ["c", "çćč"], ["d", "ďđð"], ["e", "èéêëēęě"], ["g", "ğģ"], ["i", "ìíîïīıį"], ["l", "ĺľł"], ["n", "ñńňņ"],
+    ["o", "òóôõöøőō"], ["r", "řŕ"], ["s", "śšşș"], ["t", "ťţț"], ["u", "ùúûüūůűų"], ["y", "ýÿ"], ["z", "źżž"], ["ss", "ß"], ["ae", "æ"], ["oe", "œ"]]
+    loop parse pair[2]
+        WORD_FOLD[A_LoopField] := pair[1]
+
+; A word without capitals, apostrophes and accents: "L'été" -> "lete".
+WordKey(w) {
+    w := StrReplace(StrReplace(StrLower(w), "'"), "’")
+    if !(w ~= "[^ -~]")                              ; plain letters: most words
+        return w
+    out := ""
+    loop parse w
+        out .= WORD_FOLD.Has(A_LoopField) ? WORD_FOLD[A_LoopField] : A_LoopField
+    return out
+}
+
+; The word list file: one word a line, each once, in order. Lower case, unless
+; the list has the words as they are written (German nouns).
+ParseWordList(text, asWritten := false) {
     list := [], seen := Map()
     loop parse text, "`n", "`r" {
-        w := StrLower(Trim(A_LoopField))
+        w := asWritten ? Trim(A_LoopField) : StrLower(Trim(A_LoopField))
         if w != "" && !seen.Has(w)
             seen[w] := 1, list.Push(w)
     }
@@ -88,16 +114,21 @@ Resample(pts, n) {
 SWIPE_POINTS := 24
 
 ; The ideal swipe for a word: through the centre of each of its letters
-; (centers: letter -> [x, y]). 0 if a letter isn't on the keyboard.
+; (centers: letter -> [x, y]). An accented letter without a key of its own is
+; its plain letter's key. 0 if a letter isn't on the keyboard.
 WordPath(w, centers) {
     pts := [], last := ""
-    loop parse w {
-        if !centers.Has(A_LoopField)
-            return 0
-        if A_LoopField != last
-            pts.Push(centers[A_LoopField])
-        last := A_LoopField
+    loop parse StrLower(StrReplace(w, "'")) {
+        for c in centers.Has(A_LoopField) ? [A_LoopField] : StrSplit(WordKey(A_LoopField)) {
+            if !centers.Has(c)
+                return 0
+            if c != last
+                pts.Push(centers[c])
+            last := c
+        }
     }
+    if !pts.Length
+        return 0
     return Resample(pts, SWIPE_POINTS)
 }
 
@@ -116,7 +147,9 @@ SwipeRank(path, words, centers, keyUnit, cache, n := 4) {
         if StrLen(w) < 2
             continue
         f := SubStr(w, 1, 1), l := SubStr(w, -1)
-        if !centers.Has(f) || !centers.Has(l)
+        if !centers.Has(f) && !centers.Has(f := SubStr(WordKey(f), 1, 1))      ; a capital, or no key for the accent
+            continue
+        if !centers.Has(l) && !centers.Has(l := SubStr(WordKey(l), -1))
             continue
         if Dist(centers[f], s0) > kw * 1.3 || Dist(centers[l], s1) > kw * 1.3
             continue
@@ -138,4 +171,51 @@ SwipeRank(path, words, centers, keyUnit, cache, n := 4) {
         best.Push(scored.RemoveAt(bi)[2])
     }
     return best
+}
+
+; ---- languages ---------------------------------------------------------------------
+; Languages with a word list (words.txt, words\xx.txt), and the Windows locale
+; that handwriting needs: [id, name, locale].
+LANGUAGES := [["en", "English", 0x409], ["cs", "Čeština", 0x405], ["da", "Dansk", 0x406], ["de", "Deutsch", 0x407], ["es", "Español", 0xC0A],
+    ["fr", "Français", 0x40C], ["it", "Italiano", 0x410], ["hu", "Magyar", 0x40E], ["nl", "Nederlands", 0x413], ["nb", "Norsk bokmål", 0x414],
+    ["pl", "Polski", 0x415], ["pt", "Português", 0x416], ["ro", "Română", 0x418], ["fi", "Suomi", 0x40B], ["sv", "Svenska", 0x41D],
+    ["tr", "Türkçe", 0x41F]]
+
+LanguageLocale(id) {
+    for l in LANGUAGES
+        if l[1] = id
+            return l[3]
+    return 0
+}
+
+; The language to use: the chosen one, or for "auto" the one of Windows
+; (locale), English when there is no list for it. The low 10 bits of a locale
+; are its language: any kind of French is "fr".
+LanguageFor(choice, locale) {
+    if LanguageLocale(choice)
+        return choice
+    for l in LANGUAGES
+        if (l[3] & 0x3FF) = (locale & 0x3FF)
+            return l[1]
+    return "en"
+}
+
+; ---- words of the user's own ----------------------------------------------------------
+LEARN_AFTER := 3, LEARN_MAX := 1000
+
+; A word was typed. counts: word key -> {n, w} for words not in the list, only
+; in memory. Returns the word once it has been typed often enough, else "".
+CountWord(counts, typed) {
+    w := RegExReplace(typed, "^['’]+|['’]+$"), key := WordKey(w)
+    if StrLen(key) < 3 || StrLen(key) > 30
+        return ""
+    if !counts.Has(key)
+        counts[key] := {n: 0, w: w}
+    c := counts[key], c.n++
+    if w == StrLower(w)                              ; a capital may only have been the start of a sentence
+        c.w := w
+    if c.n < LEARN_AFTER
+        return ""
+    counts.Delete(key)
+    return c.w
 }
