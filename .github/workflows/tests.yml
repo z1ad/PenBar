@@ -37,6 +37,25 @@ jobs:
           Get-Content out.txt
           exit $p.ExitCode
 
+      - name: Find the hang (temporary)
+        shell: pwsh
+        timeout-minutes: 7
+        run: |
+          $ahk = "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe"
+          $cdb = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue
+          "cdb: $cdb"
+          $env:E2E_TRACE = '1'
+          foreach ($i in 1..5) {
+            $p = Start-Process $ahk -ArgumentList '/ErrorStdOut','tests\e2e.ahk','"start-up|bar|arrange|docking|screens|pad"' -NoNewWindow -PassThru -RedirectStandardOutput "t$i.txt"
+            $null = $p.Handle
+            if ($p.WaitForExit(75000)) { "run ${i}: ended"; continue }
+            "run ${i}: HANG"
+            Get-Content "t$i.txt" -Tail 6
+            $c = $p.TotalProcessorTime; Start-Sleep 2; $p.Refresh(); "cpu in 2 s: $(($p.TotalProcessorTime - $c).TotalSeconds)"
+            if ($cdb) { & $cdb.FullName -pv -p $p.Id -c "~*kn 60; q" 2>&1 | Select-Object -Last 160 }
+            $p.Kill(); break
+          }
+
       - name: End-to-end tests
         shell: pwsh
         timeout-minutes: 8
