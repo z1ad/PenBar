@@ -42,6 +42,13 @@ JoinList(arr) {
     return s
 }
 
+JoinChars(arr) {
+    s := ""
+    for x in arr
+        s .= x
+    return s
+}
+
 ; list (objects with a name) sorted by name, ignoring case.
 SortedByName(list) {
     if !list.Length

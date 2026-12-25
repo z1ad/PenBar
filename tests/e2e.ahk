@@ -1381,16 +1381,16 @@ TestSettingsWindow() {
     for c in g
         if c.Type ~= "^Tab"
             tab := c
-    Check("six tabs", TabNames(tab).Length, 6)
-    Check("tab names, General first", JoinList(TabNames(tab)), "General,Toolbar,Apps,Pad,Typing,Customise")
+    Check("seven tabs", TabNames(tab).Length, 7)
+    Check("tab names, General first", JoinList(TabNames(tab)), "General,Toolbar,Apps,Pad,Keyboard,Typing,Customise")
     where := ""
     for t in [["Start PenBar with Windows", 1], ["Let full-screen apps (videos, games) cover PenBar", 1], ["Check now", 1],
               ["Show labels next to the icons", 2], ["Minimize the bar when the keyboard is attached", 2],
               ["Task View", 2], ["Move", 2], ["Minimize", 2], ["Large", 2, "ddl"], ["Add app...", 3], ["Move up", 3],
               ["Combined: handwriting above the keyboard (default)", 4], ["Open the pad when tapping a text field", 4],
               ["Mouse clicks on a text field open it too", 4],
-              ["Add a space after each word", 5], ["Slow (1.5 s)", 5, "ddl"], ["Windows voice typing (Win+H)", 5, "ddl"],
-              ["Blue", 6, "ddl"], ["Orange", 6, "ddl"], ["Silver", 6, "ddl"], ["QWERTY (default)", 6, "ddl"], ["Show the Shift symbol in the corner of a key", 6], ["Thick", 6, "ddl"]] {
+              ["Add a space after each word", 6], ["Slow (1.5 s)", 6, "ddl"], ["Windows voice typing (Win+H)", 6, "ddl"],
+              ["Blue", 7, "ddl"], ["Orange", 7, "ddl"], ["Silver", 7, "ddl"], ["QWERTY (default)", 5, "ddl"], ["Show the Shift symbol in the corner of a key", 5], ["Thick", 7, "ddl"]] {
         c := t.Length > 2 ? DdlWith(g, t[1]) : CtrlByText(g, t[1])
         on := TabOfControl(tab, c)
         if on != t[2]
@@ -1404,7 +1404,7 @@ TestSettingsWindow() {
             gone := false
     Ok("no text about export", gone)
     ControlChooseIndex(1, tab), Settle()
-    for n in [1, 2, 3, 4, 5, 6] {
+    for n in [1, 2, 3, 4, 5, 6, 7] {
         ControlChooseIndex(n, tab), Settle(100)
         Ok("tab " n ": everything fits", TabFits(g, tab))
     }
@@ -1558,12 +1558,49 @@ TestCustomise() {
     EdReset(), KbType("azerty")
     Check("typing on AZERTY", ED.text, "azerty")
     for i, l in KB_LAYOUT_LIST {
+        if l[1] = "custom"                           ; asks for its letters (below)
+            continue
         Choose(DdlWith(g, "AZERTY (French)"), i)
         LayoutKeys()
         Check(l[1] ": 26 letters", kbCenters.Count, 26)
     }
     Choose(DdlWith(g, "AZERTY (French)"), 1)
     Check("back to QWERTY", kbLayoutName, "qwerty")
+    ; your own letters
+    Choose(DdlWith(g, "AZERTY (French)"), KB_LAYOUT_LIST.Length)
+    Ok("My own asks for the letters", lettersGui)
+    edits := []
+    for c in lettersGui
+        if c.Type = "Edit"
+            edits.Push(c)
+    Check("starting from the current ones", edits[1].Value, "qwertyuiop")
+    edits[1].Value := "poiuytrew"
+    global e2eExpectDialog := "missing: q"
+    Tap(CtrlByText(lettersGui, "Use it")), Settle(1500)
+    Check("a missing letter is pointed out", e2eExpectDialog, "seen")
+    e2eExpectDialog := ""
+    edits[1].Value := "poiuytrewqé"
+    Tap(CtrlByText(lettersGui, "Use it"))
+    Check("your own letters are used", kbLayoutName "|" IniGet("Keyboard", "customRows"), "custom|poiuytrewqé asdfghjkl; zxcvbnm,./")
+    EdReset(), KbResetState(), KbType("poé")
+    Check("and type", ED.text, "poé")
+    Ok("p comes first", kbCenters["p"][1] < kbCenters["q"][1])
+    Choose(DdlWith(g, "AZERTY (French)"), 1)
+    ; shapes and the number row
+    for i, sh in KB_SHAPES {
+        Choose(DdlWith(g, "Full width"), i)
+        EdReset(), KbResetState(), KbType("a quick test")
+        Check("keyboard shape: " sh[2], kbShape ED.text, sh[1] "a quick test")
+    }
+    Choose(DdlWith(g, "Full width"), 1)
+    Toggle(CtrlByText(g, "Show the number row (without it, hold a top letter for its digit)"))
+    KbResetState(), EdReset()
+    Check("no number row", KbKeyAt(kbKeys, [kbCenters["q"][1], 10]).v, "q")
+    KbOnDown(KeyPt(KbFind("w"))), Sleep(kbHoldMs + 250)
+    p2 := kbPopup.keys[2]
+    KbOnMove([kbOrigin[1] + (p2.l + p2.r) // 2, kbOrigin[2] + (p2.t + p2.b) // 2]), KbOnUp()
+    Check("hold w for 2", ED.text, "2")
+    Toggle(CtrlByText(g, "Show the number row (without it, hold a top letter for its digit)"))
     Toggle(CtrlByText(g, "Show the Shift symbol in the corner of a key"))
     Check("key hints off", KbHint(KbFind("2")) "|" IniGet("Keyboard", "keyHints"), "|0")
     Toggle(CtrlByText(g, "Show the Shift symbol in the corner of a key"))

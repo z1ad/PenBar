@@ -5,23 +5,54 @@
 ; tables below, so tests\run-tests.ahk can check them.
 
 ; ---- keyboard layouts ----------------------------------------------------------
-; The three letter rows of the PenBar keyboard (below the number row). Every
-; layout has ten keys per row, so the keys keep the same sizes; swipe typing
-; reads the letters' positions, so it follows the layout.
+; The three letter rows of the PenBar keyboard (below the number row). Each row
+; fills the keyboard's width, however many keys it has; swipe typing reads the
+; letters' positions, so it follows the layout. "custom", the user's own, is
+; added when there is one.
 KB_LETTER_ROWS := Map(
     "qwerty",  ["qwertyuiop", "asdfghjkl;", "zxcvbnm,./"],
     "azerty",  ["azertyuiop", "qsdfghjklm", "wxcvbn,;./"],
     "qwertz",  ["qwertzuiop", "asdfghjkl;", "yxcvbnm,./"],
     "dvorak",  ["',.pyfgcrl", "aoeuidhtns", ";qjkxbmwvz"],
-    "colemak", ["qwfpgjluy;", "arstdhneio", "zxcvbkm,./"])
+    "colemak", ["qwfpgjluy;", "arstdhneio", "zxcvbkm,./"],
+    "german",  ["qwertzuiopü", "asdfghjklöä", "yxcvbnmß,.-"],
+    "spanish", ["qwertyuiop", "asdfghjklñ", "zxcvbnm,.-"],
+    "swedish", ["qwertyuiopå", "asdfghjklöä", "zxcvbnm,.-"],
+    "danish",  ["qwertyuiopå", "asdfghjklæø", "zxcvbnm,.-"],
+    "norwegian", ["qwertyuiopå", "asdfghjkløæ", "zxcvbnm,.-"],
+    "turkish", ["qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç,."],
+    "abc",     ["abcdefghij", "klmnopqrst", "uvwxyz,.-/"])
 ; [id, name in Settings], in the order Settings lists them
 KB_LAYOUT_LIST := [["qwerty", "QWERTY (default)"], ["azerty", "AZERTY (French)"], ["qwertz", "QWERTZ (German)"],
-    ["dvorak", "Dvorak"], ["colemak", "Colemak"]]
+    ["dvorak", "Dvorak"], ["colemak", "Colemak"], ["german", "German with ü ö ä ß"], ["spanish", "Spanish with ñ"],
+    ["swedish", "Swedish / Finnish"], ["danish", "Danish"], ["norwegian", "Norwegian"], ["turkish", "Turkish Q"],
+    ["abc", "Alphabetical"], ["custom", "My own"]]
 
 KbLayoutId(name) => KB_LETTER_ROWS.Has(StrLower(name)) ? StrLower(name) : "qwerty"
 
 ; Row 1..3 of a layout's letters, one key per character.
 KbLetterRow(layout, row) => StrSplit(KB_LETTER_ROWS[KbLayoutId(layout)][row])
+
+; The user's own letter rows, "row1 row2 row3": {rows, problem}. problem says
+; what is wrong with them ("" when they can be used): every letter from a to z
+; must be there once, or some words couldn't be typed.
+ParseLetterRows(text) {
+    rows := []
+    loop parse Trim(RegExReplace(StrLower(text), "\s+", " ")), " "
+        rows.Push(A_LoopField)
+    if rows.Length != 3 || rows[1] = ""
+        return {rows: rows, problem: "Fill in all three rows, without spaces."}
+    seen := Map(), twice := "", missing := ""
+    for row in rows {
+        if StrLen(row) < 4 || StrLen(row) > 13
+            return {rows: rows, problem: "Each row needs 4 to 13 keys. Row " A_Index " has " StrLen(row) "."}
+        loop parse row
+            twice .= seen.Has(A_LoopField) && !InStr(twice, A_LoopField) ? A_LoopField " " : "", seen[A_LoopField] := 1
+    }
+    loop 26
+        missing .= seen.Has(c := Chr(96 + A_Index)) ? "" : c " "
+    return {rows: rows, problem: missing != "" ? "These letters are missing: " missing : twice != "" ? "These keys are there twice: " twice : ""}
+}
 
 ; ---- shared settings -------------------------------------------------------------
 ; Sections of PenBar.ini that hold settings. Export, import and "Reset to

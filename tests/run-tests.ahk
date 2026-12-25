@@ -112,7 +112,7 @@ for l in KB_LAYOUT_LIST {
     letters := ""
     loop 3 {
         row := KbLetterRow(l[1], A_Index)
-        Check(l[1] " row " A_Index " has ten keys", row.Length, 10)
+        Check(l[1] " row " A_Index " has 4 to 13 keys", row.Length >= 4 && row.Length <= 13, true)
         for ch in row
             if ch ~= "^[a-z]$"
                 letters .= ch
@@ -260,7 +260,7 @@ Check("an unknown theme falls back to Match Windows", ThemeId("tartan"), "system
 Check("light theme: dark ink and text", THEMES["light"].ink THEMES["light"].fg, "1A1A1A1A1A1A")
 Check("RGB to GDI's BGR", Format("{:06X}", ThemeBGR("0F6CBD")), "BD6C0F")
 
-st(layer := "abc", shift := 0, caps := 0, fn := 0, clear := 0) => {layer: layer, shift: shift, caps: caps, fn: fn, clear: clear}
+st(layer := "abc", shift := 0, caps := 0, fn := 0, clear := 0) => {layer: layer, shift: shift, caps: caps, fn: fn, clear: clear, turkish: false}
 J(arr) {                                           ; a list as "a,b,c" (for comparing)
     s := ""
     for v in arr
@@ -529,6 +529,40 @@ Check("rows fill the width", kr.keys[14].r, 1400 - 4)
 hit := KbKeyAt(kr.keys, cen["q"])
 Check("the key under a letter's centre", hit.v, "q")
 Check("no key in a gap", KbKeyAt(kr.keys, [1, 1]), 0)
+
+for shape in ["split", "left", "right"] {
+    ks := KbShapeKeys(KbKeyRects(KbAbcRows("qwerty"), 1400, 500, 4, 100).keys, 1400, shape, 4), bad := ""
+    for ki, a in ks {
+        if a.l < 0 || a.r > 1400 || a.r <= a.l
+            bad .= a.lab " "
+        for kj, c in ks
+            if kj > ki && a.l < c.r && c.l < a.r && a.t < c.b && c.t < a.b
+                bad .= a.lab "/" c.lab " "
+    }
+    Check(shape " keyboard: keys inside, none overlapping", bad, "")
+    scen := KbLetterCenters(ks)
+    Check(shape " keyboard: swiping still works", SwipeRank(Resample([scen["t"], scen["h"], scen["e"]], 40), ["the", "he"], scen, ks[1].r - ks[1].l, Map())[1], "the")
+    if shape = "split"
+        Check("split: a gap between t and y, bridged by the space bar", scen["y"][1] - scen["t"][1] > 300, true)
+}
+nr := KbShownRows(KbAbcRows("qwerty"), "abc", false)
+Check("no number row: four rows", nr.Length "," nr[1][2], "4,q")
+Check("the symbols keep all theirs", KbShownRows(KbLayers("qwerty")["sym"], "sym", false).Length, 5)
+nk := KbKeyRects(nr, 1400, 500, 4, 100).keys, KbAddDigits(nk)
+Check("the top letters get the digits", nk[2].v nk[2].digit nk[11].v nk[11].digit, "q1p0")
+Check("shown in the corner", KbKeyHint(nk[2], st(), 0), "1")
+Check("and held for", J(KbAltChars("q", true, "1")), "Q,1")
+Check("before the accents", J(KbAltChars("y", false, "6")), "y,6,ý,ÿ")
+for id, rows in KB_LETTER_ROWS
+    Check("layout " id ": every letter once", ParseLetterRows(rows[1] " " rows[2] " " rows[3]).problem, "")
+for l in KB_LAYOUT_LIST
+    Check("layout " l[2] " exists", KB_LETTER_ROWS.Has(l[1]) || l[1] = "custom", true)
+Check("own letters: two rows", InStr(ParseLetterRows("qwertyuiop asdfghjkl").problem, "all three") > 0, true)
+Check("own letters: one missing", ParseLetterRows("qwertyuiop asdfghjkl zxcvbn").problem, "These letters are missing: m ")
+Check("own letters: one twice", ParseLetterRows("qwertyuiopq asdfghjkl zxcvbnm").problem, "These keys are there twice: q ")
+Check("own letters in capitals are fine", ParseLetterRows("QWERTYUIOP asdfghjkl zxcvbnm").rows[1], "qwertyuiop")
+tr := st(, 1), tr.turkish := true
+Check("Turkish: Shift + i and ı", KbKeyChar({k: "char", v: "i"}, tr) KbKeyChar({k: "char", v: "ı"}, tr), "İI")
 
 kq := {k: "char", v: "q", lab: "q"}, k2 := {k: "char", v: "2", lab: "2"}, kb := {k: "back", v: "", lab: "⌫"}
 Check("lower case", KbKeyLabel(kq, st()), "q")

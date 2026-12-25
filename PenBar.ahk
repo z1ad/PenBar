@@ -135,7 +135,14 @@ if !IsListed(PAD_KEY_SIDES, padKeySide)
 if !IsListed(PAD_PLACES, padOpensAt)
     padOpensAt := "last"
 ; Customise tab
+if (kbCustomRows := ParseLetterRows(IniRead(iniFile, "Keyboard", "customRows", ""))).problem = ""
+    KB_LETTER_ROWS["custom"] := kbCustomRows.rows      ; your own letters (lib\Settings.ahk)
 kbLayoutName := KbLayoutId(IniRead(iniFile, "Keyboard", "layout", "qwerty"))
+kbShape    := IniRead(iniFile, "Keyboard", "shape", "full")
+KB_SHAPES  := [["full", "Full width"], ["split", "Split, for two thumbs"], ["left", "At the left, for one hand"], ["right", "At the right, for one hand"]]
+if !IsListed(KB_SHAPES, kbShape)
+    kbShape := "full"
+kbNumberRow := IniInt("Keyboard", "numberRow", 1)      ; off: hold the top letters for the digits
 kbHints    := IniInt("Keyboard", "keyHints", 1)        ; Shift symbol in the corner of a key
 kbHoldMs   := IniInt("Keyboard", "holdDelay", 300)     ; hold a key this long for accents
 kbShiftClear := IniInt("Keyboard", "shiftClear", 0)    ; Shift + Backspace empties the whole text box
@@ -2088,8 +2095,10 @@ LayoutKeys() {
         return
     kbLayoutKey := key
     kbKeys := []
-    lay := KbKeyRects(KB_LAYOUTS[kbLayer], kbW, kbH, KbGap(A_ScreenDPI), KbOnTop() ? 0 : Round(ICON_W * A_ScreenDPI / 96))
-    kbKeys := lay.keys
+    lay := KbKeyRects(KbShownRows(KB_LAYOUTS[kbLayer], kbLayer, kbNumberRow), kbW, kbH, KbGap(A_ScreenDPI), KbOnTop() ? 0 : Round(ICON_W * A_ScreenDPI / 96))
+    kbKeys := KbShapeKeys(lay.keys, kbW, kbShape, KbGap(A_ScreenDPI))
+    if kbLayer = "abc" && !kbNumberRow
+        KbAddDigits(kbKeys)
     ; the resize button sits in the bottom row's corner cell, as wide as the move button
     global kbCorner := lay.corner
     if kbLayer = "abc"                                   ; letter centres for swipe typing
@@ -2107,7 +2116,7 @@ KbKeyOn(key) {
 }
 
 ; Letters are capitals when exactly one of Shift / Caps Lock is on.
-KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"], clear: kbShiftClear}
+KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"], clear: kbShiftClear, turkish: kbLayoutName = "turkish"}
 KbUpper() => KbIsUpper(KbSt())
 
 ; Shift also brings up the symbols on the number / punctuation keys (Shift+2 = @).
@@ -2411,7 +2420,7 @@ KbOnDown(p) {
     } else if kbDown && kbDown.k = "back" {           ; backspace acts on press and repeats
         KbBackspace()
         SetTimer(KbRepeat, -450)
-    } else if kbDown && kbDown.k = "char" && KB_ALTS.Has(StrLower(kbDown.v)) {
+    } else if kbDown && kbDown.k = "char" && KbHasAlts(kbDown) {
         SetTimer(KbLongPress, -kbHoldMs)              ; hold for accents
     }
 }
@@ -2481,11 +2490,11 @@ KbOnUp() {
 ; Held a key: show its alternatives above it; slide to one and lift to type it.
 KbLongPress() {
     global kbPopup
-    if !kbDown || kbSwiping || kbDown.k != "char" || !KB_ALTS.Has(StrLower(kbDown.v))
+    if !kbDown || kbSwiping || kbDown.k != "char" || !KbHasAlts(kbDown)
         return
     ; the plain letter comes first, right above your finger, so a hold that
     ; changes nothing still types the normal letter
-    chars := KbAltChars(kbDown.v, KbUpper())
+    chars := KbAltChars(kbDown.v, KbUpper(), kbDown.HasProp("digit") ? kbDown.digit : "", kbLayoutName = "turkish")
     kbPopup := {keys: KbPopupKeys(kbDown, chars, kbW), sel: 1}
     RenderKeyboard()
 }
@@ -3498,7 +3507,7 @@ CoveredByFullscreen(h, fg) {
 ; Every change applies at once and is saved; the tray menu has the same toggles.
 ; ============================================================================
 
-settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0, arrangeGui := 0
+settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0, arrangeGui := 0, lettersGui := 0, settingsLayout := 0
 
 ShowSettings() {
     global settingsGui, settingsStatus, settingsDl
@@ -3509,7 +3518,7 @@ ShowSettings() {
     g := Gui("+AlwaysOnTop -MinimizeBox", "PenBar Settings")
     g.SetFont("s10", "Segoe UI")
     g.MarginX := 14, g.MarginY := 12
-    tabs := g.AddTab3("w460 h560", ["General", "Toolbar", "Apps", "Pad", "Typing", "Customise"])
+    tabs := g.AddTab3("w476 h560", ["General", "Toolbar", "Apps", "Pad", "Keyboard", "Typing", "Customise"])
 
     ; ---- Toolbar
     tabs.UseTab(2)
@@ -3566,8 +3575,23 @@ ShowSettings() {
     g.AddCheckbox("xs y+8 Checked" tabletOnly, "Only in tablet mode (not with the keyboard attached)").OnEvent("Click", (c, *) => SetTabletOnly(c.Value))
     g.AddCheckbox("xs y+8 Checked" openOnClick, "Mouse clicks on a text field open it too").OnEvent("Click", (c, *) => (c.Value != openOnClick && ToggleOpenOnClick()))
 
-    ; ---- Typing
+    ; ---- Keyboard
     tabs.UseTab(5)
+    g.AddText("Section x30 y54 w150", "Letters:")
+    global settingsLayout := AddChoice(g, "x+8 yp-4 w240", KB_LAYOUT_LIST, kbLayoutName, PickKbLayout)
+    g.AddButton("xs+158 y+6 w240 h28", "Edit my own letters...").OnEvent("Click", (*) => ShowLetterRows())
+    g.AddText("xs y+14 w150", "Shape:")
+    AddChoice(g, "x+8 yp-4 w240", KB_SHAPES, kbShape, SetKbShape)
+    g.AddCheckbox("xs y+14 Checked" kbNumberRow, "Show the number row (without it, hold a top letter for its digit)").OnEvent("Click", (c, *) => SetNumberRow(c.Value))
+    g.AddCheckbox("xs y+8 Checked" kbHints, "Show the Shift symbol in the corner of a key").OnEvent("Click", (c, *) => SetKbHints(c.Value))
+    g.AddText("xs y+16 w150", "Hold a key for accents:")
+    names := [], holds := [], pick := 1
+    for ms, name in HOLD_DELAYS
+        names.Push(name), holds.Push(ms), pick := ms = kbHoldMs ? names.Length : pick
+    g.AddDropDownList("x+8 yp-4 w240 Choose" pick, names).OnEvent("Change", (c, *) => SetHoldDelay(holds[c.Value]))
+
+    ; ---- Typing
+    tabs.UseTab(6)
     g.AddCheckbox("Section x30 y50 Checked" autoSpace, "Add a space after each word").OnEvent("Click", (c, *) => (c.Value != autoSpace && ToggleAutoSpace()))
     g.AddCheckbox("xs y+8 Checked" undoWord, "Undo outside the pad deletes the last word (not Ctrl+Z)").OnEvent("Click", (c, *) => (c.Value != undoWord && ToggleUndoWord()))
     g.AddText("xs y+16", "Type handwriting after a pause of:")
@@ -3582,23 +3606,12 @@ ShowSettings() {
         ["Instant, offline (types straight into your app)", "Windows voice typing (Win+H)"]).OnEvent("Change", (c, *) => SetDictMode(dmodes[c.Value]))
 
     ; ---- Customise
-    tabs.UseTab(6)
+    tabs.UseTab(7)
     g.AddText("Section x30 y54 w150", "Theme:")
     names := [], pick := 1
     for t in THEME_LIST
         names.Push(t[2]), pick := t[1] = themeName ? A_Index : pick
     g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetTheme(THEME_LIST[c.Value][1]))
-    g.AddText("xs y+18 w150", "Keyboard layout:")
-    names := [], pick := 1
-    for l in KB_LAYOUT_LIST
-        names.Push(l[2]), pick := l[1] = kbLayoutName ? A_Index : pick
-    g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetKbLayout(KB_LAYOUT_LIST[c.Value][1]))
-    g.AddCheckbox("xs y+14 Checked" kbHints, "Show the Shift symbol in the corner of a key").OnEvent("Click", (c, *) => SetKbHints(c.Value))
-    g.AddText("xs y+16 w150", "Hold a key for accents:")
-    names := [], holds := [], pick := 1
-    for ms, name in HOLD_DELAYS
-        names.Push(name), holds.Push(ms), pick := ms = kbHoldMs ? names.Length : pick
-    g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetHoldDelay(holds[c.Value]))
     g.AddText("xs y+22 w150", "Ink colour:")
     names := [], pick := 1
     for c in INK_COLORS
@@ -3630,7 +3643,7 @@ ShowSettings() {
     g.AddButton("x14 y584 w80", "Import...").OnEvent("Click", (*) => ImportSettings())
     g.AddButton("x+8 yp w80", "Export...").OnEvent("Click", (*) => ExportSettings())
     g.AddButton("x+8 yp w130", "Reset to defaults").OnEvent("Click", (*) => ResetSettings())
-    g.AddButton("x386 y584 w88 Default", "Close").OnEvent("Click", (*) => CloseSettings())
+    g.AddButton("x402 y584 w88 Default", "Close").OnEvent("Click", (*) => CloseSettings())
     g.OnEvent("Close", (*) => CloseSettings())
     g.OnEvent("Escape", (*) => CloseSettings())
     settingsGui := g
@@ -3650,11 +3663,11 @@ PadExtraFn(id) => (c, *) => SetPadExtra(id, c.Value)
 
 ; Rebuilt each time it opens, so it always matches the tray menu.
 CloseSettings() {
-    global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace
-    CloseAddApp(), CloseArrange()
+    global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace, settingsLayout
+    CloseAddApp(), CloseArrange(), CloseLetterRows()
     if settingsGui
         settingsGui.Destroy()
-    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0
+    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0, settingsLayout := 0
 }
 
 ; The bar's buttons, each with a box for the toolbar and one for the minimal
@@ -4021,6 +4034,62 @@ SetKbLayout(name) {
     KB_LAYOUTS["abc"] := KbAbcRows(kbLayoutName)
     RedrawKeyboard()
 }
+
+SetKbShape(shape) {
+    global kbShape := shape
+    IniWrite(shape, iniFile, "Keyboard", "shape")
+    RedrawKeyboard()
+}
+
+SetNumberRow(on) {
+    global kbNumberRow := !!on
+    IniWrite(kbNumberRow, iniFile, "Keyboard", "numberRow")
+    RedrawKeyboard()
+}
+
+; Your own letters: three rows typed into a small window.
+ShowLetterRows() {
+    global lettersGui
+    if lettersGui
+        return lettersGui.Show()
+    d := Gui("+AlwaysOnTop -MinimizeBox" (settingsGui ? " +Owner" settingsGui.Hwnd : ""), "My own keyboard layout")
+    d.SetFont("s10", "Segoe UI")
+    d.MarginX := 14, d.MarginY := 12
+    d.AddText("w360", "Type the keys of each letter row, from left to right. Accented letters and punctuation are fine.")
+    edits := []
+    loop 3 {
+        d.AddText("xm y+10 w60", "Row " A_Index ":")
+        edits.Push(d.AddEdit("x+6 yp-3 w294", JoinChars(KbLetterRow(kbLayoutName, A_Index))))
+    }
+    d.AddButton("xm y+14 w110 h34 Default", "Use it").OnEvent("Click", UseIt)
+    d.AddButton("x+8 yp w110 h34", "Cancel").OnEvent("Click", (*) => CloseLetterRows())
+    d.OnEvent("Close", (*) => CloseLetterRows()), d.OnEvent("Escape", (*) => CloseLetterRows())
+    lettersGui := d
+    d.Show()
+    UseIt(*) {
+        p := ParseLetterRows(edits[1].Value " " edits[2].Value " " edits[3].Value)
+        if p.problem != "" {
+            d.Opt("+OwnDialogs")
+            return MsgBox(p.problem, "My own keyboard layout", "Iconi")
+        }
+        CloseLetterRows()
+        KB_LETTER_ROWS["custom"] := p.rows
+        IniWrite(p.rows[1] " " p.rows[2] " " p.rows[3], iniFile, "Keyboard", "customRows")
+        SetKbLayout("custom")
+        if settingsLayout
+            settingsLayout.Choose(KB_LAYOUT_LIST.Length)
+    }
+}
+
+CloseLetterRows() {
+    global lettersGui
+    if lettersGui
+        lettersGui.Destroy()
+    lettersGui := 0
+}
+
+; A layout picked in Settings ("My own": its letters are asked for first).
+PickKbLayout(name) => name = "custom" && !KB_LETTER_ROWS.Has("custom") ? ShowLetterRows() : SetKbLayout(name)
 
 SetKbHints(on) {
     global kbHints := !!on
