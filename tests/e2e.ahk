@@ -271,6 +271,13 @@ GripIsLast(vert) {
             return false
     return true
 }
+GripIsFirst(vert) {
+    gq := barExpPos[barGrip]
+    for c, q in barExpPos
+        if c != barGrip && (vert ? q[2] < gq[2] : q[1] < gq[1])
+            return false
+    return true
+}
 HasText(g, text) {
     for c in g
         if c.Text == text
@@ -303,6 +310,7 @@ E2ERun() {
     global outHook := EdOut
     Section("start-up", TestStartup)
     Section("bar layouts", TestBarLayouts)
+    Section("arrange", TestArrange)
     Section("bar states", TestBarStates)
     Section("docking", TestDocking)
     Section("screens", TestScreens)
@@ -362,7 +370,7 @@ AppsOn() {
 
 ; ---- the bar in every shape -------------------------------------------------------------
 TestBarLayouts() {
-    global mode, barLabels, barLines, btnSize, ICON_W, ICON_FONT, appAddBtn, floatVertical
+    global mode, barLabels, barLines, btnSize, ICON_W, ICON_FONT, appAddBtn, floatVertical, barCtlFirst
     custom := []
     loop 3 {                                         ; three app buttons
         AddCustomApp("App " A_Index, A_AhkPath)
@@ -389,6 +397,15 @@ TestBarLayouts() {
                         vert := IsVertical()
                         if !GripIsLast(vert)
                             bad .= tag ": move is not at the end`n"
+                        if sz = "normal" {
+                            size := barExpSize[1] "x" barExpSize[2]
+                            barCtlFirst := 1, BuildBar()
+                            if (p := BarLayoutProblems()) != ""
+                                bad .= tag " controls first: " p "`n"
+                            if !GripIsFirst(vert) || size != barExpSize[1] "x" barExpSize[2]
+                                bad .= tag ": controls are not at the start`n"
+                            barCtlFirst := 0, BuildBar()
+                        }
                         if !labels && lines = 1 {        ; a thin strip: one button deep
                             if (vert ? barExpSize[1] : barExpSize[2]) != (vert ? ICON_W : BTN_H) + 8
                                 bad .= tag ": not one button deep`n"
@@ -449,6 +466,11 @@ TestBarLayouts() {
     Ok("just before move, which stays at the very end", q[1] < gq[1] && gq[1] - q[1] <= ICON_W + 8 && GripIsLast(false))
     TapBtn(compactBtn)
     Check("it shrinks the bar to the minimal view", barState, "tiny")
+    SetMinimalButton("minimize", true)
+    Ok("the minimal view can have a button for the whole toolbar", collapseBtn.icon.Visible)
+    TapBtn(collapseBtn)
+    Check("it shows it", barState, "full")
+    SetMinimalButton("minimize", false)
     SetBarState("full", false), SetMinimizeBtn(false)
     SetMinimalPen(false)
     SetBarState("tiny", false)
@@ -464,6 +486,68 @@ TestBarLayouts() {
         apps[AppIndex(id)].on := false
     SaveApps(), BuildBar()
     SetBarState("tiny", false)
+}
+
+; ---- the order of the buttons, and when the whole toolbar shows ------------------------------
+TestArrange() {
+    PosX(id) => barExpPos[BarItem(id).icon][1]
+    SetBarState("full", false)
+    Ok("standard order", PosX("write") < PosX("mic") && PosX("mic") < PosX("undo") && PosX("enter") < PosX("switch"))
+    ShowSettings(), Tap(CtrlByText(settingsGui, "Change the order..."))
+    Ok("Change the order... opens", arrangeGui)
+    Pick(id) {
+        for i, x in CurrentOrder()
+            if x = id
+                return arrangeList.Modify(i, "Select Focus")
+    }
+    n := arrangeList.GetCount()
+    Check("a line per button and gap", n, CurrentOrder().Length)
+    Pick("paste"), Tap(CtrlByText(arrangeGui, "Move up"))
+    Ok("Move up", PosX("paste") < PosX("copy") && BarLayoutProblems() = "")
+    Check("the moved button stays picked", arrangeList.GetText(arrangeList.GetNext(0)), "Paste")
+    Ok("saved", InStr(IniGet("Bar", "order"), "paste,copy"))
+    Pick("write"), Tap(CtrlByText(arrangeGui, "Add a gap"))
+    Check("Add a gap", arrangeList.GetCount(), n + 1)
+    arrangeList.Modify(2, "Select Focus"), Tap(CtrlByText(arrangeGui, "Remove gap"))
+    Check("Remove gap", arrangeList.GetCount(), n)
+    AddCustomApp("Mine", A_AhkPath)
+    id := apps[-1].id
+    Ok("a new app gets a place", InArray(CurrentOrder(), id))
+    SetMinimalButton("copy", true), SetMinimalButton("paste", true)
+    Ok("the minimal view has the same order", barTinyPos[tinyMinis[3].icon][1] < barTinyPos[tinyMinis[2].icon][1])
+    SetMinimalButton("copy", false), SetMinimalButton("paste", false)
+    Tap(CtrlByText(arrangeGui, "Reset order"))
+    Ok("Reset order", PosX("copy") < PosX("paste") && IniGet("Bar", "order") = "")
+    Tap(CtrlByText(arrangeGui, "Done"))
+    Ok("Done closes it", !arrangeGui)
+    IniDelete(iniFile, "Apps", id), apps.RemoveAt(AppIndex(id)), SaveApps(), BuildBar()
+    ; position, from Settings
+    g := settingsGui, place := DdlWith(g, "Left edge")
+    for i, p in BAR_PLACES {
+        Choose(place, i)
+        Check("position: " p[3], mode "," (IsVertical() ? 1 : 0), p[1] "," p[2])
+    }
+    SetMode("left")
+    Check("the list follows the bar", place.Text, "Left edge")
+    Choose(place, 1)
+    Choose(DdlWith(g, "At the start"), 2)
+    Ok("controls at the start", GripIsFirst(false) && IniGet("Bar", "controlsFirst") = 1)
+    Choose(DdlWith(g, "At the start"), 1)
+    ; the whole toolbar, always
+    SetBarState("tiny", false)
+    Toggle(CtrlByText(g, "Keep the whole toolbar open when the pad is closed"))
+    Check("whole toolbar at once", barState, "full")
+    ShowPad(), HidePad()
+    Check("and after closing the pad", barState, "full")
+    Toggle(CtrlByText(g, "Keep the whole toolbar open when the pad is closed"))
+    Check("back to the minimal view", barState, "tiny")
+    Toggle(CtrlByText(g, "Show the whole toolbar when the pad opens"))
+    TinyTap()
+    Check("the pad opens, the bar stays minimal", padVisible barState, "1tiny")
+    TinyTap()
+    Ok("the pen closes the pad again", !padVisible)
+    Toggle(CtrlByText(g, "Show the whole toolbar when the pad opens"))
+    CloseSettings()
 }
 
 ; ---- full / tiny / minimized -------------------------------------------------------------
@@ -1297,8 +1381,7 @@ TestSettingsWindow() {
     Check("a row per button: the pen, the others, app buttons, +, settings, dock, move and minimize",
         rows, "add,apps,back,copy,dock,enter,mic,minimize,move,paste,redo,screenshot,settings,switch,tab,tasks,undo,write,")
     Ok("the pen: on for both by default", settingsItemBoxes["write"][1].Value && settingsItemBoxes["write"][2].Value)
-    Ok("minimize: off on the toolbar by default, not for the minimal view",
-        !settingsItemBoxes["minimize"][1].Value && !settingsItemBoxes["minimize"][2].Value && !settingsItemBoxes["minimize"][2].Enabled)
+    Ok("minimize: off by default", !settingsItemBoxes["minimize"][1].Value && !settingsItemBoxes["minimize"][2].Value)
     Ok("Settings stays on the toolbar", settingsItemBoxes["settings"][1].Value && !settingsItemBoxes["settings"][1].Enabled)
     for id, pair in settingsItemBoxes {
         if id != "settings" {
@@ -1307,12 +1390,10 @@ TestSettingsWindow() {
             Ok("toolbar box for " id ": changes", BarItemOn(id) != was)
             Toggle(pair[1])
         }
-        if id != "minimize" {
-            was := MinimalItemOn(id)
-            Toggle(pair[2])
-            Ok("minimal box for " id ": changes", MinimalItemOn(id) != was)
-            Toggle(pair[2])
-        }
+        was := MinimalItemOn(id)
+        Toggle(pair[2])
+        Ok("minimal box for " id ": changes", MinimalItemOn(id) != was)
+        Toggle(pair[2])
     }
     Check("minimal view keeps the pen", minimalPen, true)
     Check("no minimize button again", barMinBtn, false)

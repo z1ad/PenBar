@@ -17,6 +17,7 @@
 #Include ..\lib\Dock.ahk
 #Include ..\lib\Keyboard.ahk
 #Include ..\lib\Theme.ahk
+#Include ..\lib\Layout.ahk
 
 passed := 0, failed := 0, out := ""
 ; a script error must fail the run, not hang it on an error dialog
@@ -459,6 +460,25 @@ tall := {l: 0, t: 0, r: 1080, b: 1880}
 Check("screen turned: a full-width pad stays full width, at the bottom", J(RefitPad({x: 0, y: 640, w: 1920, h: 400}, wa, tall)), "0,1480,1080,400")
 Check("screen turned: another pad is kept on screen", J(RefitPad({x: 1000, y: 100, w: 800, h: 400}, wa, tall)), "280,100,800,400")
 Check("nothing changed: nothing moves", J(RefitPad({x: 100, y: 200, w: 800, h: 400}, wa, wa)), "100,200,800,400")
+
+; ---- the toolbar's order (lib\Layout.ahk) ------------------------------------------------------
+its := [["write", 1], ["mic", 0], ["copy", 1], ["paste", 0]]
+Check("standard order", J(ToolbarOrder([], its, ["a1", "a2"])), "write,mic,-,copy,paste,-,a1,a2,add")
+Check("no apps", J(ToolbarOrder([], its, [])), "write,mic,-,copy,paste,-,add")
+Check("an order of your own", J(ToolbarOrder(["paste", "-", "a1", "write", "mic", "copy", "add"], its, ["a1"])), "paste,-,a1,write,mic,copy,add")
+Check("a new app goes after the other apps", J(ToolbarOrder(["a1", "write", "mic", "copy", "paste", "add"], its, ["a1", "a2"])), "a1,a2,write,mic,copy,paste,add")
+Check("a new button goes at the end", J(ToolbarOrder(["copy", "write", "mic", "add"], its, [])), "copy,write,mic,add,paste")
+Check("unknown and repeated buttons are ignored", J(ToolbarOrder(["copy", "gone", "copy", "write", "mic", "paste", "add"], its, [])), "copy,write,mic,paste,add")
+Check("gaps are tidied", J(TidyGaps(["-", "a", "-", "-", "b", "-"])), "a,-,b")
+vb := VisibleButtons(["a", "-", "b", "-", "c", "d"], Map("a", 1, "b", 0, "c", 1, "d", 1))
+Check("a hidden button leaves one gap", vb.Length "|" vb[2][1] vb[2][2] "|" vb[3][1] vb[3][2], "3|c1|d0")
+Check("no gap before the first", VisibleButtons(["a", "-", "b"], Map("a", 0, "b", 1))[1][2], false)
+Check("apps moved in the Apps tab swap places", J(ReorderApps(["a1", "copy", "a2", "write"], ["a2", "a1"])), "a2,copy,a1,write")
+Check("move an entry up", J(MoveEntry(["a", "b", "c"], 2, -1)), "b,a,c")
+Check("not past the end", J(MoveEntry(["a", "b", "c"], 3, 1)), "a,b,c")
+ps := Map("x", [4, 4, 30], "y", [37, 4, 30], "set", [77, 4, 30], "grip", [110, 4, 30])
+ControlsFirst(ps, ["set", "grip"], false, 40, 4, 10)
+Check("controls first: move outermost, then the buttons", ps["grip"][1] "," ps["set"][1] "," ps["x"][1] "," ps["y"][1], "4,37,77,110")
 
 ; ---- keyboard (lib\Keyboard.ahk) ---------------------------------------------------------------
 for layer, rows in KbLayers("qwerty") {

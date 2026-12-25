@@ -27,6 +27,7 @@
 #Include lib\Dock.ahk
 #Include lib\Keyboard.ahk
 #Include lib\Theme.ahk
+#Include lib\Layout.ahk
 
 ;@Ahk2Exe-SetName PenBar
 ;@Ahk2Exe-SetProductName PenBar
@@ -101,6 +102,10 @@ try FileDelete(DICT_FLAG)                ; left behind if PenBar was ended abrup
 barLabels  := IniInt("Bar", "labels", 1)
 barHidden  := StrSplit(IniRead(iniFile, "Bar", "hiddenButtons", ""), ",", " ")   ; toolbar buttons turned off
 minimalPen := IniInt("Bar", "minimalPen", 1)            ; the pen icon in the minimal view
+barOrder   := StrSplit(IniRead(iniFile, "Bar", "order", ""), ",", " ")   ; Settings > Toolbar > Arrange ("-": a gap)
+barCtlFirst := IniInt("Bar", "controlsFirst", 0)       ; settings, dock and move at the start of the toolbar
+barStayFull := IniInt("Bar", "stayFull", 0)            ; the whole toolbar, not the minimal view, with the pad closed
+barFullWithPad := IniInt("Bar", "fullWithPad", 1)      ; opening the pad shows the whole toolbar
 barMinBtn  := IniInt("Bar", "minimizeButton", 0)        ; a minimize button at the end of the toolbar
 tinyItems  := StrSplit(IniRead(iniFile, "Bar", "minimalButtons", "mic"), ",", " ") ; shown next to the one icon
 padStyle   := IniRead(iniFile, "Pad", "style", "combined")   ; "combined" (one pad) or "separate" (switch)
@@ -161,7 +166,7 @@ BAR_ITEMS := [  ; an icon starting with @ is drawn by PenBar (no font has it)
 
 ; ---- state ------------------------------------------------------------------
 bar := 0, pad := 0, padGrip := 0, padVisible := false
-barState := "full", tinyDrag := 0, extra := [], altBtns := [], curAlts := []
+settingsPlace := 0, barState := "full", tinyDrag := 0, extra := [], altBtns := [], curAlts := []
 lastWin := 0
 hist := [], redoStack := []            ; text typed by PenBar, for word-level undo
 histWin := 0, histTick := 0, histCaret := ""
@@ -208,7 +213,8 @@ lastWork := WorkArea()
 BuildBar()
 BuildTrayMenu()
 CheckPosture()
-SetBarState("tiny", false)              ; one icon until the pad opens
+if !barStayFull
+    SetBarState("tiny", false)          ; one icon until the pad opens
 SetTimer(CheckPosture, 1000)
 SetTimer(TrackActive, 200)
 SetTimer(UpdateKeyboardState, 400)
@@ -542,47 +548,35 @@ BuildBar() {
 
     ; Labels: full words. If they don't all fit across the screen, each label
     ; is shortened with "…" so the bar still fits.
-    labW := []
-    shown := []                                          ; which toolbar buttons are on
+    shown := Map(), lw := Map()                          ; by id: is it on the toolbar, how wide is its label
     for it in BAR_ITEMS
-        shown.Push(!InArray(barHidden, it[1]))
-    for i, it in BAR_ITEMS
-        labW.Push(barLabels && shown[i] ? MeasureText(it[2]) + 6 : 0)
+        shown[it[1]] := !InArray(barHidden, it[1]), lw[it[1]] := barLabels ? MeasureText(it[2]) + 6 : 0
     barApps := []                                        ; app buttons ticked in Settings > Apps, found on this PC
     showApps := !InArray(barHidden, "apps")              ; Settings > Toolbar can hide them as a group
     for app in apps {
         if !app.on || !AppAvailable(r := AppLaunchInfo(app))
             continue
-        barApps.Push({app: app, target: r[1], lw: barLabels ? MeasureText(app.name) + 6 : 0})
+        barApps.Push({app: app, target: r[1]})
+        shown[app.id] := showApps, lw[app.id] := barLabels ? MeasureText(app.name) + 6 : 0
     }
-    addLw := appAddBtn && barLabels ? MeasureText("Add app") + 6 : 0
+    shown["add"] := appAddBtn, lw["add"] := barLabels ? MeasureText("Add app") + 6 : 0
+    vis := VisibleButtons(CurrentOrder(), shown)         ; [id, starts a new group], in order (lib\Layout.ahk)
     if barLabels && !vertical {
         wa := WorkArea()
         avail := (wa.r - wa.l) * 96 / A_ScreenDPI - 16
         fixed := 2 * m + 4 * step + grp - gap, lsum := 0
-        for i, it in BAR_ITEMS
-            if shown[i]
-                fixed += ICON_W + gap + (i > 1 && it[5] ? grp - gap : 0), lsum += labW[i]
-        for i, a in showApps ? barApps : []
-            fixed += ICON_W + gap + (i = 1 ? grp - gap : 0), lsum += a.lw
-        if appAddBtn
-            fixed += ICON_W + gap + (barApps.Length ? 0 : grp - gap), lsum += addLw
+        for v in vis
+            fixed += ICON_W + gap + (v[2] ? grp - gap : 0), lsum += lw[v[1]]
         if fixed + lsum > avail * barLines {             ; several rows: roughly 1 / rows as wide
             f := Max(0, (avail * barLines - fixed) / lsum)
-            for i, v in labW
-                labW[i] := v ? Max(28, Floor(v * f)) : 0
-            for a in barApps
-                a.lw := a.lw ? Max(28, Floor(a.lw * f)) : 0
-            addLw := addLw ? Max(28, Floor(addLw * f)) : 0
+            for id, w in lw
+                lw[id] := Max(28, Floor(w * f))
         }
     }
     VW := ICON_W                                         ; vertical: one column's width
     if vertical && barLabels {
-        for v in labW
-            VW := Max(VW, ICON_W + v)
-        for a in showApps ? barApps : []
-            VW := Max(VW, ICON_W + a.lw)
-        VW := Max(VW, ICON_W + addLw)
+        for v in vis
+            VW := Max(VW, ICON_W + lw[v[1]])
     }
 
     ; controls (positions are set below)
@@ -591,10 +585,10 @@ BuildBar() {
     barGrip.OnEvent("Click", (*) => PostMessage(0xA1, 2, 0, , bar))
     labelsBtn := MakeButton(bar, "settings", "", "x0 y0", 0, (*) => ShowSettings())
     dockBtn := MakeButton(bar, "@dock-right", "", "x0 y0", 0, DockCycle)
-    collapseBtn := MakeButton(bar, "up", "", "x0 y0", 0, (*) => SetBarState(barState = "full" ? "min" : "full"))
+    collapseBtn := MakeButton(bar, "up", "", "x0 y0", 0, (*) => SetBarState("full"))        ; the minimal view's, when ticked in Settings
     compactBtn := MakeButton(bar, "minimize", "", "x0 y0", 0, (*) => SetBarState("tiny"))   ; shown when ticked in Settings
     for i, it in BAR_ITEMS {
-        b := MakeButton(bar, it[1], barLabels ? it[2] : "", "x0 y0", labW[i], handlers[i])
+        b := MakeButton(bar, it[1], barLabels ? it[2] : "", "x0 y0", lw[it[1]], handlers[i])
         if b.label
             b.label.Opt("+0x4000")                        ; SS_ENDELLIPSIS: "…" when shortened
         extra.Push(b)
@@ -610,34 +604,34 @@ BuildBar() {
     Tip(tinyBtn, "Tap: open the last tool and expand, drag: move")
     for i, it in BAR_ITEMS
         Tip(extra[i], it[4])
-    appBtns := []
+    appBtns := [], btnById := Map()
+    for i, it in BAR_ITEMS
+        btnById[it[1]] := extra[i]
     for a in barApps {
-        b := MakeButton(bar, "apps", barLabels ? a.app.name : "", "x0 y0", a.lw, AppFn(a.app), AppIcon(a.target))
+        b := MakeButton(bar, "apps", barLabels ? a.app.name : "", "x0 y0", lw[a.app.id], AppFn(a.app), AppIcon(a.target))
         if b.label
             b.label.Opt("+0x4000")
-        Tip(b, "Open " a.app.name), appBtns.Push(b)
+        Tip(b, "Open " a.app.name), appBtns.Push(b), btnById[a.app.id] := b
     }
     addBtn := 0                                          ; +: pick an app without opening Settings
     if appAddBtn || InArray(tinyItems, "add") {
-        addBtn := MakeButton(bar, "add", barLabels ? "Add app" : "", "x0 y0", addLw, (*) => ShowAddApp())
+        addBtn := MakeButton(bar, "add", barLabels ? "Add app" : "", "x0 y0", lw["add"], (*) => ShowAddApp())
         if addBtn.label
             addBtn.label.Opt("+0x4000")
         Tip(addBtn, "Add an app to the toolbar")
     }
     Tip(miniPen, BAR_ITEMS[1][4])
     ; minimal view: the one icon, then the buttons chosen in Settings
-    miniMic := 0, tinyMinis := []
+    miniMic := 0, tinyMinis := [], miniById := Map()
     for i, it in BAR_ITEMS {
         if i = 1 || !InArray(tinyItems, it[1])
             continue
         b := MakeButton(bar, it[1], "", "x0 y0", 0, handlers[i])
-        Tip(b, it[4]), tinyMinis.Push(b)
+        Tip(b, it[4]), tinyMinis.Push(b), miniById[it[1]] := b
         if it[1] = "mic"
             miniMic := b
     }
 
-    ; (the shrink / expand buttons are never placed: the bar is full while the
-    ; pad is open and tiny otherwise. Listed in barAll so they stay hidden.)
     minis := [barGrip, miniPen.icon]
     barAll := [barGrip, labelsBtn.icon, dockBtn.icon, collapseBtn.icon, compactBtn.icon, miniPen.icon, tinyBtn.icon]
     for b in tinyMinis
@@ -658,9 +652,8 @@ BuildBar() {
             barAll.Push(addBtn.label)
     }
     global barAppBtns := appBtns, barAddBtn := addBtn  ; (for the tests)
-    allApps := showApps ? appBtns.Clone() : []           ; the apps on the toolbar
-    if appAddBtn && addBtn
-        allApps.Push(addBtn)
+    if addBtn
+        btnById["add"] := addBtn
     ; settings, dock and move come last, move at the very end
     endCtl := [labelsBtn.icon]
     if !InArray(barHidden, "dock")
@@ -675,15 +668,9 @@ BuildBar() {
     ; Settings can give the bar 2 or 3 lines: rows when horizontal, columns
     ; when vertical. A group always starts a new column / row, so groups stay
     ; together.
-    lay := [], newGrp := false
-    for i, it in BAR_ITEMS {
-        newGrp := newGrp || it[5]
-        if !shown[i]
-            continue
-        lay.Push([extra[i], lay.Length && newGrp]), newGrp := false
-    }
-    for i, b in allApps                              ; apps (and +): a group of their own, at the end
-        lay.Push([b, lay.Length && i = 1])
+    lay := []
+    for v in vis
+        lay.Push([btnById[v[1]], v[2]])
     n := barLines
     if !vertical {                                   ; columns of n buttons
         x := m
@@ -764,6 +751,10 @@ BuildBar() {
         }
         barExpSize := [totalW + 2 * m, y - gap + m]
     }
+    if barCtlFirst {                                 ; settings, dock and move at the start instead
+        ctl := endCtl.Clone(), ctl.Push(tail*)
+        ControlsFirst(barExpPos, ctl, vertical, BTN_H, m, grp)
+    }
     ; minimized layout (unused now): [move][Write][Dictate], a column when vertical
     if vertical {
         y := m
@@ -779,18 +770,19 @@ BuildBar() {
     ; tiny layout: [Write] + the buttons chosen for the minimal view, in the
     ; toolbar's order (Write: tap opens the pad, drag moves the bar)
     tinyList := []
-    for b in tinyMinis
-        tinyList.Push(b.icon)
-    if InArray(tinyItems, "apps")
-        for b in appBtns
-            tinyList.Push(b.icon)
-    if InArray(tinyItems, "add") && addBtn
-        tinyList.Push(addBtn.icon)
-    for pair in [["settings", labelsBtn.icon], ["dock", dockBtn.icon], ["move", barGrip]]
+    for id in CurrentOrder()
+        if miniById.Has(id)
+            tinyList.Push(miniById[id].icon)
+        else if btnById.Has(id) && InArray(tinyItems, id = "add" ? "add" : AppIndex(id) ? "apps" : "")
+            tinyList.Push(btnById[id].icon)
+    ctl := []
+    for pair in [["settings", labelsBtn.icon], ["dock", dockBtn.icon], ["minimize", collapseBtn.icon], ["move", barGrip]]
         if InArray(tinyItems, pair[1])
-            tinyList.Push(pair[2])
-    if minimalPen || !tinyList.Length                ; the pen, unless turned off (never an empty bar)
+            ctl.Push(pair[2])
+    if minimalPen || !(tinyList.Length + ctl.Length)   ; the pen, unless turned off (never an empty bar)
         tinyList.InsertAt(1, tinyBtn.icon)
+    for c in ctl                                     ; at the end, or mirrored at the start
+        barCtlFirst ? tinyList.InsertAt(1, c) : tinyList.Push(c)
     for i, c in tinyList
         barTinyPos[c] := vertical ? [m, m + (i - 1) * (BTN_H + gap), ICON_W, BTN_H] : [m + (i - 1) * step, m, ICON_W, BTN_H]
     n := tinyList.Length
@@ -808,6 +800,17 @@ BuildBar() {
     if oldBar
         oldBar.Destroy()
     PadSyncSize()
+}
+
+; The toolbar's buttons in order, with "-" for the gaps between groups.
+CurrentOrder() {
+    items := [], ids := []
+    for it in BAR_ITEMS
+        items.Push([it[1], it[5]])
+    for a in apps
+        if a.on
+            ids.Push(a.id)
+    return ToolbarOrder(barOrder, items, ids)            ; lib\Layout.ahk
 }
 
 ; Labels in one column of a horizontal bar all end at the widest one.
@@ -1058,8 +1061,8 @@ KeepOnScreen() {
 }
 
 UpdateArrow() {
-    collapseBtn.icon.Text := Chr(IC[barState = "full" ? ArrowBack() : ArrowAway()])
-    Tip(collapseBtn, barState = "full" ? "Minimize" : "Expand")
+    collapseBtn.icon.Text := Chr(IC[ArrowAway()])
+    Tip(collapseBtn, "Show the whole toolbar")
     compactBtn.icon.Text := Chr(IC[ArrowBack()])
     UpdateDockIcon()
 }
@@ -1104,6 +1107,8 @@ SetMode(newMode) {
     }
     mode := newMode
     IniWrite(mode, iniFile, "Bar", "mode")
+    if settingsPlace
+        settingsPlace.Choose(BarPlace())
     if bar && wasVertical = IsVertical() {        ; same shape: just move it (instant)
         BarTarget(&x, &y)
         WinMove(x, y, , , bar)
@@ -1112,6 +1117,26 @@ SetMode(newMode) {
         BuildBar()                                  ; vertical <-> horizontal: rebuild
     }
     UpdateTrayChecks()
+}
+
+; Settings > Toolbar > Position: the docks, and floating in either shape.
+BAR_PLACES := [["float", 0, "Floating, across"], ["float", 1, "Floating, up and down"], ["left", 1, "Left edge"], ["right", 1, "Right edge"],
+    ["top", 0, "Top edge"], ["bottom", 0, "Bottom edge"]]
+BarPlace() {
+    for i, p in BAR_PLACES
+        if p[1] = mode && (mode != "float" || p[2] = !!floatVertical)
+            return i
+    return 1
+}
+SetBarPlace(i) {
+    global floatVertical
+    p := BAR_PLACES[i]
+    SetMode(p[1])
+    if p[1] = "float" && !!floatVertical != p[2] {
+        floatVertical := p[2]
+        IniWrite(floatVertical, iniFile, "Bar", "floatVertical")
+        BuildBar()
+    }
 }
 
 SnapToEdge() {
@@ -1178,7 +1203,10 @@ BarDropped(mx, my) {
 ; expanded by hand or another tool was opened meanwhile (see ForgetTinyReturn).
 TinyTap() {
     Flash(tinyBtn)
-    ShowPad()                                        ; expands the bar too
+    if padVisible                                    ; the bar stayed minimal when the pad opened
+        HidePad(), PadDismissed()
+    else
+        ShowPad()                                    ; expands the bar too
 }
 
 ; Another tool was opened: the bar no longer shrinks back on close.
@@ -1317,7 +1345,8 @@ ShowPad(m := "both") {
     else
         SetPadMode("both")
     KeepPadOnScreen()
-    SetBarState("full", false)                       ; pad open: the whole toolbar
+    if barFullWithPad
+        SetBarState("full", false)                   ; pad open: the whole toolbar
     RaiseOnTop(true)                                 ; asked for: in front, even of a full-screen app
     TapLog("ShowPad from: " PadCaller())
 }
@@ -3426,7 +3455,7 @@ CoveredByFullscreen(h, fg) {
 ; Every change applies at once and is saved; the tray menu has the same toggles.
 ; ============================================================================
 
-settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0
+settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0, arrangeGui := 0
 
 ShowSettings() {
     global settingsGui, settingsStatus, settingsDl
@@ -3441,14 +3470,25 @@ ShowSettings() {
 
     ; ---- Toolbar
     tabs.UseTab(2)
-    g.AddCheckbox("Section x30 y50 Checked" barLabels, "Show labels next to the icons").OnEvent("Click", (c, *) => SetBarLabels(c.Value))
-    g.AddText("xs y+10", "Button size:")
+    g.AddCheckbox("Section x30 y48 Checked" barLabels, "Show labels next to the icons").OnEvent("Click", (c, *) => SetBarLabels(c.Value))
+    g.AddText("xs y+10 w70", "Position:")
+    names := []
+    for p in BAR_PLACES
+        names.Push(p[3])
+    global settingsPlace := g.AddDropDownList("x+2 yp-4 w160 Choose" BarPlace(), names)
+    settingsPlace.OnEvent("Change", (c, *) => SetBarPlace(c.Value))
+    g.AddText("x+14 yp+4 w40", "Size:")
     sizes := ["tiny", "small", "normal", "large"]
-    g.AddDropDownList("x+8 yp-4 w120 Choose" IndexOf(sizes, btnSize), ["Tiny", "Small", "Normal", "Large"]).OnEvent("Change", (c, *) => SetButtonSize(sizes[c.Value]))
+    g.AddDropDownList("x+2 yp-4 w130 Choose" IndexOf(sizes, btnSize), ["Tiny", "Small", "Normal", "Large"]).OnEvent("Change", (c, *) => SetButtonSize(sizes[c.Value]))
     g.AddText("xs y+10", "Rows (horizontal bar) or columns (vertical bar):")
     g.AddDropDownList("x+8 yp-4 w50 Choose" barLines, ["1", "2", "3"]).OnEvent("Change", (c, *) => SetBarLines(c.Value))
-    g.AddCheckbox("xs y+10 Checked" autoMin, "Minimize the bar when the keyboard is attached").OnEvent("Click", (c, *) => (c.Value != autoMin && ToggleAutoMin()))
-    g.AddText("xs y+16 Section", "Buttons:")
+    g.AddText("xs y+10", "Settings, Dock and Move buttons:")
+    g.AddDropDownList("x+8 yp-4 w180 Choose" (barCtlFirst ? 2 : 1), ["At the end", "At the start"]).OnEvent("Change", (c, *) => SetBarFlag("barCtlFirst", "controlsFirst", c.Value = 2))
+    g.AddCheckbox("xs y+8 Checked" barStayFull, "Keep the whole toolbar open when the pad is closed").OnEvent("Click", (c, *) => SetStayFull(c.Value))
+    g.AddCheckbox("xs y+6 Checked" barFullWithPad, "Show the whole toolbar when the pad opens").OnEvent("Click", (c, *) => SetBarFlag("barFullWithPad", "fullWithPad", c.Value))
+    g.AddCheckbox("xs y+6 Checked" autoMin, "Minimize the bar when the keyboard is attached").OnEvent("Click", (c, *) => (c.Value != autoMin && ToggleAutoMin()))
+    g.AddText("xs y+12 Section", "Buttons:")
+    g.AddButton("x+10 yp-6 w150 h26", "Change the order...").OnEvent("Click", (*) => ShowArrange())
     BarItemTable(g)
 
     ; ---- Apps
@@ -3545,16 +3585,17 @@ ShowSettings() {
 
 ; Rebuilt each time it opens, so it always matches the tray menu.
 CloseSettings() {
-    global settingsGui, settingsStatus, settingsDl, settingsApps
-    CloseAddApp()
+    global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace
+    CloseAddApp(), CloseArrange()
     if settingsGui
         settingsGui.Destroy()
-    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0
+    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0
 }
 
 ; The bar's buttons, each with a box for the toolbar and one for the minimal
 ; view (the bar while the pad is closed), in two halves side by side. Settings
-; always stays on the toolbar; Minimize is only for the toolbar.
+; always stays on the toolbar; Minimize is the button that shows the whole
+; toolbar again in the minimal view.
 BAR_SETTING_ROWS() {
     rows := []
     for i, it in BAR_ITEMS
@@ -3578,7 +3619,7 @@ BarItemTable(g) {
         g.AddText("xs+" (x0 + 8) " ys+" (y + 1) " w92", r[2])
         tb := g.AddCheckbox("xs+" (x0 + 123) " ys+" y " w16 h20 Checked" BarItemOn(r[1]) (r[1] = "settings" ? " Disabled" : ""))
         tb.OnEvent("Click", BarItemFn(r[1], false))
-        mn := g.AddCheckbox("xs+" (x0 + 179) " ys+" y " w16 h20 Checked" MinimalItemOn(r[1]) (r[1] = "minimize" ? " Disabled" : ""))
+        mn := g.AddCheckbox("xs+" (x0 + 179) " ys+" y " w16 h20 Checked" MinimalItemOn(r[1]))
         mn.OnEvent("Click", BarItemFn(r[1], true))
         settingsItemBoxes[r[1]] := [tb, mn]
     }
@@ -3590,6 +3631,20 @@ SetMinimalPen(on) {
     global minimalPen := !!on
     IniWrite(minimalPen, iniFile, "Bar", "minimalPen")
     BuildBar()
+}
+
+; One of the toolbar's yes / no settings: its variable, its name in PenBar.ini.
+SetBarFlag(name, key, on) {
+    global barCtlFirst, barFullWithPad, barStayFull
+    %name% := !!on
+    IniWrite(%name%, iniFile, "Bar", key)
+    BuildBar()
+}
+
+SetStayFull(on) {
+    SetBarFlag("barStayFull", "stayFull", on)
+    if !padVisible
+        SetBarState(on ? "full" : "tiny", false)
 }
 
 SetMinimizeBtn(on) {
@@ -3684,8 +3739,97 @@ AppsMove(d) {
         return
     a := apps[row], apps[row] := apps[to], apps[to] := a
     SaveApps()
-    BuildBar()
+    if barOrder.Length {                             ; an order of your own: the apps swap places in it too
+        ids := []
+        for a in apps
+            ids.Push(a.id)
+        SaveBarOrder(ReorderApps(barOrder, ids))
+    } else {
+        BuildBar()
+    }
     AppsFill(to)
+}
+
+; ---- the order of the toolbar's buttons ----------------------------------------
+; A list of every button in order, with a line for each gap between groups.
+
+SaveBarOrder(order) {
+    global barOrder := order
+    IniWrite(JoinList(order), iniFile, "Bar", "order")
+    BuildBar()
+}
+
+ResetBarOrder() {
+    global barOrder := []
+    try IniDelete(iniFile, "Bar", "order")
+    BuildBar()
+}
+
+ButtonName(id) {
+    if id = "-"
+        return "—————  (gap)"
+    for it in BAR_ITEMS
+        if it[1] = id
+            return it[2] (InArray(barHidden, id) ? "  (hidden)" : "")
+    return id = "add" ? "+ Add app" (appAddBtn ? "" : "  (hidden)") : (i := AppIndex(id)) ? apps[i].name : id
+}
+
+ShowArrange() {
+    global arrangeGui, arrangeList
+    if arrangeGui
+        return arrangeGui.Show()
+    d := Gui("+AlwaysOnTop -MinimizeBox" (settingsGui ? " +Owner" settingsGui.Hwnd : ""), "Toolbar order")
+    d.SetFont("s10", "Segoe UI")
+    d.MarginX := 14, d.MarginY := 12
+    d.AddText("w330", "Pick a button, then move it. A gap separates groups of buttons.")
+    arrangeList := d.AddListView("w330 h400 -Multi -Hdr", ["Button"])
+    d.AddButton("w105 h34 Section", "Move up").OnEvent("Click", (*) => ArrangeMove(-1))
+    d.AddButton("x+6 yp w105 h34", "Move down").OnEvent("Click", (*) => ArrangeMove(1))
+    d.AddButton("x+6 yp w108 h34", "Add a gap").OnEvent("Click", (*) => ArrangeGap(true))
+    d.AddButton("xs y+6 w105 h34", "Remove gap").OnEvent("Click", (*) => ArrangeGap(false))
+    d.AddButton("x+6 yp w105 h34", "Reset order").OnEvent("Click", (*) => (ResetBarOrder(), ArrangeFill()))
+    d.AddButton("x+6 yp w108 h34 Default", "Done").OnEvent("Click", (*) => CloseArrange())
+    d.OnEvent("Close", (*) => CloseArrange()), d.OnEvent("Escape", (*) => CloseArrange())
+    arrangeGui := d
+    ArrangeFill()
+    d.Show()
+}
+
+ArrangeFill(sel := 0) {
+    arrangeList.Opt("-Redraw"), arrangeList.Delete()
+    for i, id in CurrentOrder()
+        arrangeList.Add(i = sel ? "Select Focus Vis" : "", ButtonName(id))
+    arrangeList.Opt("+Redraw")
+}
+
+ArrangeMove(d) {
+    row := arrangeList.GetNext(0), order := CurrentOrder()
+    if !row || row + d < 1 || row + d > order.Length
+        return
+    id := order[row], order := MoveEntry(order, row, d)
+    SaveBarOrder(order)
+    if id != "-"                                     ; tidying may have dropped a gap at an end
+        for i, x in CurrentOrder()
+            if x = id
+                return ArrangeFill(i)
+    ArrangeFill(Min(row + d, CurrentOrder().Length))
+}
+
+; Add a gap below the picked button, or remove the picked gap.
+ArrangeGap(add) {
+    row := arrangeList.GetNext(0), order := CurrentOrder()
+    if !row || (!add && order[row] != "-")
+        return
+    add ? order.InsertAt(row + 1, "-") : order.RemoveAt(row)
+    SaveBarOrder(TidyGaps(order))
+    ArrangeFill(add ? row : Min(row, CurrentOrder().Length))
+}
+
+CloseArrange() {
+    global arrangeGui
+    if arrangeGui
+        arrangeGui.Destroy()
+    arrangeGui := 0
 }
 
 AppsRemove() {
