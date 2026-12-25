@@ -581,8 +581,9 @@ BuildBarNow() {
         KeysFn("!{Tab}"), KeysFn("#{Tab}"), KeysFn("{PrintScreen}")]
 
     ; +E0x08000000 = WS_EX_NOACTIVATE: tapping the bar does not steal focus.
-    ; +E0x02000000 = WS_EX_COMPOSITED: double-buffered painting, no flicker when dragged.
-    bar := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000 +E0x02000000", "PenBar")
+    ; Not WS_EX_COMPOSITED (E0x02000000): with another window over the bar, Windows can
+    ; repaint it for ever, which freezes PenBar. Windows already moves the bar without a repaint.
+    bar := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PenBar")
     bar.BackColor := BG
     bar.MarginX := 0, bar.MarginY := 0
 
