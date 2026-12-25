@@ -79,6 +79,10 @@ PadMinSize(mode, topH, minW, btnH, dpi, column := false, kbScale := 1) {
     return [w + 2, h + 2]
 }
 
+; How wide a pad must be for n buttons at the Move end of its top row, with
+; Clear and Close after them (see PadTopRow). Logical pixels, buttons iconW wide.
+PadRowMinW(n, iconW) => (n + 1) * (iconW + 3) + iconW + 17
+
 ; Where key button i of n goes on a writing pad cw x ch (logical pixels), for
 ; buttons w x h: [x, y]. The resize button keeps the bottom right corner.
 PadKeyButtonPos(side, i, n, cw, ch, w, h) {

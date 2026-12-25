@@ -34,11 +34,11 @@
 ;@Ahk2Exe-SetName PenBar
 ;@Ahk2Exe-SetProductName PenBar
 ;@Ahk2Exe-SetDescription PenBar - pen toolbar with handwriting pad and keyboard
-;@Ahk2Exe-SetVersion 1.3.0
+;@Ahk2Exe-SetVersion 1.3.1
 ;@Ahk2Exe-SetCopyright Copyright (c) 2026 z1ad - MIT License
 ;@Ahk2Exe-SetMainIcon PenBar.ico
 
-PENBAR_VERSION := "1.3.0"
+PENBAR_VERSION := "1.3.1"
 PENBAR_URL     := "https://github.com/z1ad/PenBar"
 ; The folder PenBar.ahk is in (tests run it from another script).
 PENBAR_DIR     := A_IsCompiled ? A_ScriptDir : RegExReplace(A_LineFile, "\\[^\\]*$")
@@ -141,7 +141,7 @@ openOnClick := IniInt("Pad", "openOnClick", 0) ; mouse clicks on a text field op
 padKeysTop  := IniInt("Pad", "keyboardOnTop", 0)       ; combined pad: the keyboard above the writing area
 padKeySide  := IniRead(iniFile, "Pad", "keyButtons", "bottomleft")   ; Space, Backspace, Tab, Enter on the writing pad
 padCloseLeft := IniInt("Pad", "closeLeft", 0)          ; Close at the left, Move at the right
-padExtras   := StrSplit(IniRead(iniFile, "Pad", "extraButtons", ""), ",", " ")   ; "mic", "undo", "redo" on the pad too
+padExtras   := StrSplit(IniRead(iniFile, "Pad", "extraButtons", ""), ",", " ")   ; "mic", "undo", "redo", "copy", "paste" on the pad too
 padPenOnly  := IniInt("Pad", "penOnly", 0)            ; fingers don't write (they still press keys and buttons)
 padOpensAt  := IniRead(iniFile, "Pad", "opensAt", "last")
 PAD_KEY_SIDES := [["bottomleft", "Bottom left"], ["bottomcenter", "Bottom centre"], ["bottomright", "Bottom right"],
@@ -232,7 +232,7 @@ TIPS := Map(), tipHwnd := 0, padCwL := 0, resizeGhost := 0, barGrip := 0, miniMi
 profiles := LoadProfiles(), activeProfile := 0, activeExe := "", frontExe := "", profilesGui := 0, profilesList := 0, profileForm := 0,   ; ui\Profiles.ahk
 barIdleTick := 0, barFaded := false, barTucked := false, barTab := 0,       ; ui\Idle.ahk
 vAnchorBottom := false, hAnchorRight := false, penIsTouch := false
-padUndoBtn := 0, padRedoBtn := 0, dictPid := 0, kbShownDown := 0, resizeBtn := 0, padChL := 0, padPrevState := "tiny"
+padUndoBtn := 0, padRedoBtn := 0, padCopyBtn := 0, padPasteBtn := 0, dictPid := 0, kbShownDown := 0, resizeBtn := 0, padChL := 0, padPrevState := "tiny"
 ; pad (handwriting / PenBar keyboard)
 padMode := IniRead(iniFile, "Pad", "mode", "write"), swapBtn := 0, padMicBtn := 0, spaceBtn := 0, backBtn := 0, tabBtn := 0, enterBtn := 0,
 clearBtn := 0, closeBtn := 0, PAD_BTN_H := 40, lastSingle := "write", lastInkTick := 0, padDrag := 0, padDragTick := 0, lastPenRaw := 0, lastTouchRaw := 0, dismissedEl := 0, kbCorner := 0, resizePtr := 0, tapHook := 0, padFieldSeen := false,
@@ -281,8 +281,7 @@ OnMessage(0x202, OnMouse)              ; WM_LBUTTONUP
 OnMessage(0x203, OnMouse)              ; WM_LBUTTONDBLCLK (fast second tap)
 OnMessage(0x1A, OnSettingChange)       ; WM_SETTINGCHANGE: Windows' light / dark theme, the work area, tablet mode
 OnMessage(0x7E, OnDisplayChange)       ; WM_DISPLAYCHANGE: the screen turned or changed size
-OnExit(SaveAll)
-OnExit((*) => StopDictation(true))
+OnExit(Closing)
 if !PENBAR_TEST
     InstallTapHook()
 InstallOnTopHook()
@@ -1504,7 +1503,7 @@ SetPadMode(m) {
 }
 
 BuildPad() {
-    global pad, padGrip, altBtns, inkPen, BTN_H, swapBtn, padMicBtn, spaceBtn, backBtn, tabBtn, enterBtn, padUndoBtn, padRedoBtn
+    global pad, padGrip, altBtns, inkPen, BTN_H, swapBtn, padMicBtn, spaceBtn, backBtn, tabBtn, enterBtn, padUndoBtn, padRedoBtn, padCopyBtn, padPasteBtn
     global clearBtn, closeBtn, padResizer, padTopH, padMinW
     global PAD_BTN_H := BarBtnH()                   ; the same shape as the bar's buttons
     barH := BTN_H, BTN_H := PAD_BTN_H
@@ -1520,6 +1519,8 @@ BuildPad() {
     swapBtn   := MakeButton(pad, "keyboard", "", "x0 y0", 0, SwapPadMode)
     padUndoBtn := MakeButton(pad, "undo",    "", "x0 y0", 0, SmartUndo)
     padRedoBtn := MakeButton(pad, "redo",    "", "x0 y0", 0, SmartRedo)
+    padCopyBtn := MakeButton(pad, "copy",    "", "x0 y0", 0, KeysFn("^c"))
+    padPasteBtn := MakeButton(pad, "paste",  "", "x0 y0", 0, KeysFn("^v"))
     closeBtn  := MakeButton(pad, "close",    "", "x0 y0", 0, (*) => (HidePad(), PadDismissed()))
     ; top row, otherwise: suggestions, or [Clear Ink][Palm Rejection]
     clearBtn  := MakeButton(pad, "clear", "", "x0 y0", 0, ClearPad)
@@ -1536,6 +1537,7 @@ BuildPad() {
     enterBtn  := MakeButton(pad, "enter", "", "x0 y0", 0, EnterKey)
     Tip(padGrip, "Move (drag)"), Tip(padMicBtn, "Dictate"), Tip(closeBtn, "Close")
     Tip(clearBtn, "Clear the ink, or delete the last word"), Tip(padUndoBtn, "Undo"), Tip(padRedoBtn, "Redo")
+    Tip(padCopyBtn, "Copy"), Tip(padPasteBtn, "Paste")
     Tip(spaceBtn, "Space"), Tip(backBtn, "Backspace"), Tip(tabBtn, "Tab"), Tip(enterBtn, "Enter")
     padMinW := 340
     padTopH := Round((PAD_BTN_H + 8) * A_ScreenDPI / 96)
@@ -1567,7 +1569,7 @@ BuildPad() {
 }
 
 ; Smallest pad: a usable writing / keyboard area below the top row.
-MinPadSize() => PadMinSize(padMode, padTopH, padMinW, PAD_BTN_H, A_ScreenDPI, padKeySide = "left" || padKeySide = "right", kbHeightPct / 100)   ; lib\Util.ahk
+MinPadSize() => PadMinSize(padMode, padTopH, Max(padMinW, PadRowMinW(1 + (padStyle = "separate") + padExtras.Length, ICON_W)), PAD_BTN_H, A_ScreenDPI, padKeySide = "left" || padKeySide = "right", kbHeightPct / 100)   ; lib\Util.ahk
 
 
 ; Grow the pad to the minimum size if needed, keeping it on screen.
@@ -1593,7 +1595,7 @@ PadSyncSize() {
         return
     lastW := ICON_W, lastFont := LABEL_FONT, PAD_BTN_H := h
     padTopH := Round((PAD_BTN_H + 8) * A_ScreenDPI / 96)
-    btns := [padMicBtn, swapBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn,
+    btns := [padMicBtn, swapBtn, padUndoBtn, padRedoBtn, padCopyBtn, padPasteBtn, closeBtn, clearBtn,
              spaceBtn, backBtn, tabBtn, enterBtn]
     for b in altBtns
         btns.Push(b)
@@ -1620,14 +1622,14 @@ PadTopRow() {
     if !pad || !padCwL
         return
     step := ICON_W + 3
-    ; Dictate, Undo and Redo are on the toolbar, which is fully shown while the
-    ; pad is open; Settings can put them here too. Separate panels: [switch].
-    for b in [swapBtn, padMicBtn, padUndoBtn, padRedoBtn]
+    ; Dictate, Undo, Redo, Copy and Paste are on the toolbar; Settings can put
+    ; them here too. Separate panels: [switch].
+    for b in [swapBtn, padMicBtn, padUndoBtn, padRedoBtn, padCopyBtn, padPasteBtn]
         b.icon.Visible := false
     row := [padGrip]
     if padStyle = "separate"
         row.Push(swapBtn.icon)
-    for pair in [["mic", padMicBtn], ["undo", padUndoBtn], ["redo", padRedoBtn]]
+    for pair in [["mic", padMicBtn], ["undo", padUndoBtn], ["redo", padRedoBtn], ["copy", padCopyBtn], ["paste", padPasteBtn]]
         if InArray(padExtras, pair[1])
             row.Push(pair[2].icon)
     PlaceAt(c, i, fromLeft) => (c.Move(fromLeft ? 4 + (i - 1) * step : padCwL - 4 - ICON_W - (i - 1) * step, 4, ICON_W, PAD_BTN_H), c.Visible := true)
@@ -2082,7 +2084,7 @@ KbKeyOn(key) {
 }
 
 ; Letters are capitals when exactly one of Shift / Caps Lock is on.
-KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"], clear: kbShiftClear, turkish: kbLayoutName = "turkish", auto: kbAuto}
+KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"], clear: kbShiftClear, turkish: kbLayoutName = "turkish", auto: kbAuto, mods: KbModsActive()}
 KbUpper() => KbIsUpper(KbSt())
 
 ; Shift also brings up the symbols on the number / punctuation keys (Shift+2 = @).
@@ -2487,7 +2489,7 @@ KbModsActive() => kbMods["ctrl"] || kbMods["alt"] || kbMods["win"]
 
 ; Ctrl / Alt / Win are sticky: tap one, then the next key is sent with it.
 ; shift: Shift goes with it too (not for a character, which is already the
-; shifted one).
+; shifted one; a number is sent as its key, see KbTypeChar).
 SendWithMods(keyStr, shift := false) {
     pre := KbModPrefix(kbMods) (shift ? "+" : "")
     EnsureTarget(), ForgetHist()
@@ -2506,8 +2508,13 @@ KbShiftUsed() {
 
 KbTypeChar(c) {
     global kbWord, kbShift
-    if KbModsActive()
+    if KbModsActive() {
+        ; A number in a shortcut is the number key itself, whatever Shift types
+        ; there in this Windows keyboard layout: Ctrl+Shift+2 is not Ctrl+@.
+        if c ~= "^[0-9]$"
+            return SendWithMods("{vk3" c "}", kbShift > 0)
         return SendWithMods("{" c "}")
+    }
     if HistValid() && PunctAttaches(c, hist, autoSpace) && !hist[-1].HasProp("typed") {
         InsertText(c)                                 ; after a swiped, picked or handwritten word: "hello. "
         kbWord := ""
@@ -3002,7 +3009,6 @@ EnsureTarget() {
 InstallTapHook() {
     HookTaps()
     SetTimer(HookTaps, 30000)
-    OnExit((*) => DllCall("UnhookWindowsHookEx", "ptr", tapHook))
     ; Not every pen marks its clicks as pen. Also watch the pen and touch screen
     ; themselves (raw input, even while PenBar is in the background).
     rid := Buffer(2 * (8 + A_PtrSize), 0)
@@ -3525,8 +3531,8 @@ ShowSettings() {
     g.AddText("xs y+12 w170", "Close button:")
     AddChoice(g, "x+8 yp-4 w200", [[0, "Right"], [1, "Left"]], padCloseLeft, (v) => SetPadOption("padCloseLeft", "closeLeft", v))
     g.AddText("xs y+12", "Also on the pad, next to Move:")
-    for pair in [["mic", "Dictate button"], ["undo", "Undo button"], ["redo", "Redo button"]]
-        g.AddCheckbox((A_Index = 1 ? "xs+8 y+6" : "x+14 yp") " Checked" InArray(padExtras, pair[1]), pair[2]).OnEvent("Click", PadExtraFn(pair[1]))
+    for pair in [["mic", "Dictate button"], ["undo", "Undo button"], ["redo", "Redo button"], ["copy", "Copy button"], ["paste", "Paste button"]]
+        g.AddCheckbox((A_Index = 1 || A_Index = 4 ? "xs+8 y+6" : "x+14 yp") " Checked" InArray(padExtras, pair[1]), pair[2]).OnEvent("Click", PadExtraFn(pair[1]))
     g.AddText("xs y+14 w170", "The pad opens:")
     AddChoice(g, "x+8 yp-4 w200", PAD_PLACES, padOpensAt, (v) => SetPadOption("padOpensAt", "opensAt", v))
     g.AddCheckbox("xs y+18 Checked" padPenOnly, "Write with the pen only: fingers and palms leave no ink").OnEvent("Click", (c, *) => SetPadOption("padPenOnly", "penOnly", c.Value))
@@ -3802,7 +3808,8 @@ SetPadOption(name, key, value) {
 SetPadExtra(id, on) {
     global padExtras := ListSet(padExtras, id, on)
     IniWrite(JoinList(padExtras), iniFile, "Pad", "extraButtons")
-    PadTopRow()
+    if pad
+        PadFitMin(), PadLayout()                     ; more buttons can need a wider pad
 }
 
 SetTabletOnly(on) {
@@ -4232,7 +4239,7 @@ RefreshTheme() {
         return
     pad.BackColor := PAD_BG
     padGrip.Opt("Background" BTN), padGrip.SetFont("c" FG), padGrip.Redraw()
-    btns := [padMicBtn, swapBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn, spaceBtn, backBtn, tabBtn, enterBtn, resizeBtn]
+    btns := [padMicBtn, swapBtn, padUndoBtn, padRedoBtn, padCopyBtn, padPasteBtn, closeBtn, clearBtn, spaceBtn, backBtn, tabBtn, enterBtn, resizeBtn]
     for b in altBtns
         btns.Push(b)
     for b in btns
@@ -4541,6 +4548,18 @@ ResetPositions(*) {
         wa := WorkArea()
         WinMove(wa.l + (wa.r - wa.l - w) // 2, wa.b - h - 12, , , pad)
     }
+}
+
+; PenBar closes or restarts: Exit, Reset, Import, a second start, or Windows
+; shutting down. The only exit handler, and it must return nothing: AutoHotkey
+; takes any number but 0 as "don't exit" (DllCall returns 1 when it works).
+Closing(*) {
+    global tapHook
+    SaveAll()
+    StopDictation(true)
+    SetTimer(HookTaps, 0)
+    if tapHook
+        DllCall("UnhookWindowsHookEx", "ptr", tapHook), tapHook := 0
 }
 
 SaveAll(*) {
