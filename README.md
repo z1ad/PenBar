@@ -168,8 +168,8 @@ Use this if you want to read or change the code.
 3. Double-click `PenBar.ahk`. Settings are saved in `PenBar.ini` next to it.
 
 PenBar adds itself to Windows startup the first time it runs. To stop that,
-untick **Start with Windows** in the tray menu. To quit, right-click the tray
-icon and choose **Exit**.
+untick **Start with Windows** in the tray menu. To quit, choose
+**Exit PenBar** in Settings, or right-click the tray icon and choose **Exit**.
 
 ## Tips
 
@@ -245,12 +245,17 @@ Three suites, all in `tests\`:
   check. Run it by hand on an unlocked desktop
   with your own PenBar closed, and leave the mouse alone for half a minute.
 
-The first two run on every push (GitHub Actions), or locally:
+The first two run on every push (GitHub Actions). Locally, `run-all.ps1` runs
+both in a minute or two:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tests\run-all.ps1
+```
+
+And the one to run by hand:
 
 ```powershell
 $ahk = "$env:LOCALAPPDATA\Programs\AutoHotkey\v2\AutoHotkey64.exe"
-& $ahk /ErrorStdOut tests\run-tests.ahk | Write-Output
-& $ahk /ErrorStdOut tests\e2e.ahk | Write-Output
 & $ahk /ErrorStdOut tests\desktop.ahk | Write-Output
 ```
 

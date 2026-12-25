@@ -76,9 +76,9 @@ ShowProfiles(sel := 0) {
     profilesList.OnEvent("DoubleClick", (lv, row) => row ? EditProfile(row) : 0)
     d.AddButton("w94 h34", "Add...").OnEvent("Click", (*) => EditProfile())
     d.AddButton("x+8 yp w94 h34", "Edit...").OnEvent("Click", (*) => (r := profilesList.GetNext(0)) ? EditProfile(r) : 0)
-    d.AddButton("x+8 yp w94 h34", "Remove").OnEvent("Click", (*) => RemoveProfile(profilesList.GetNext(0)))
-    d.AddButton("x+8 yp w94 h34 Default", "Done").OnEvent("Click", (*) => CloseProfiles())
-    d.OnEvent("Close", (*) => CloseProfiles()), d.OnEvent("Escape", (*) => CloseProfiles())
+    d.AddButton("x+8 yp w94 h34", "Remove").OnEvent("Click", (*) => AfterEvent(RemoveProfile.Bind(profilesList.GetNext(0))))
+    d.AddButton("x+8 yp w94 h34 Default", "Done").OnEvent("Click", (*) => AfterEvent(CloseProfiles))
+    d.OnEvent("Close", (*) => AfterEvent(CloseProfiles)), d.OnEvent("Escape", (*) => AfterEvent(CloseProfiles))
     profilesGui := d
     d.Show()
 }
@@ -127,8 +127,8 @@ EditProfile(i := 0) {
     lv.Enabled := p.own
     own.OnEvent("Click", (c, *) => lv.Enabled := c.Value)
     d.AddButton("xs y+12 w110 h34 Default", "Save").OnEvent("Click", Save)
-    d.AddButton("x+8 yp w110 h34", "Cancel").OnEvent("Click", (*) => CloseProfileForm())
-    d.OnEvent("Close", (*) => CloseProfileForm()), d.OnEvent("Escape", (*) => CloseProfileForm())
+    d.AddButton("x+8 yp w110 h34", "Cancel").OnEvent("Click", (*) => AfterEvent(CloseProfileForm))
+    d.OnEvent("Close", (*) => AfterEvent(CloseProfileForm)), d.OnEvent("Escape", (*) => AfterEvent(CloseProfileForm))
     profileForm := d
     d.Show()
 
@@ -145,11 +145,15 @@ EditProfile(i := 0) {
             while row := lv.GetNext(row, "Checked")
                 shown.Push(ids[row][1])
         q := {exe: name, hide: !!hide.Value, pad: st.pad, own: !!own.Value, buttons: shown}
-        CloseProfileForm()
-        i ? profiles[i] := q : profiles.Push(q)
-        SaveProfiles(), UseProfile(ProfileFor(profiles, activeExe))
-        ShowProfiles(i ? i : profiles.Length)
+        AfterEvent(CloseProfileForm, KeepProfile.Bind(i, q))
     }
+}
+
+; Save profile q in place i (0: a new one) and show the list again.
+KeepProfile(i, q) {
+    i ? profiles[i] := q : profiles.Push(q)
+    SaveProfiles(), UseProfile(ProfileFor(profiles, activeExe))
+    ShowProfiles(i ? i : profiles.Length)
 }
 
 CloseProfileForm() {

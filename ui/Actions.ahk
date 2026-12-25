@@ -110,9 +110,9 @@ ShowMyKeys() {
             x += w
         }
     }
-    d.AddButton("xs y" (top + 172) " w180 h34", "Reset this screen").OnEvent("Click", (*) => (ResetMyKeys(layer), ShowMyKeys()))
-    d.AddButton("x496 yp w120 h34 Default", "Done").OnEvent("Click", (*) => CloseMyKeys())
-    d.OnEvent("Close", (*) => CloseMyKeys()), d.OnEvent("Escape", (*) => CloseMyKeys())
+    d.AddButton("xs y" (top + 172) " w180 h34", "Reset this screen").OnEvent("Click", (*) => AfterEvent(ResetScreen.Bind(layer)))
+    d.AddButton("x496 yp w120 h34 Default", "Done").OnEvent("Click", (*) => AfterEvent(CloseMyKeys))
+    d.OnEvent("Close", (*) => AfterEvent(CloseMyKeys)), d.OnEvent("Escape", (*) => AfterEvent(CloseMyKeys))
     keysGui := d
     d.Show(pos)
     PickScreen(c, *) {
@@ -120,6 +120,8 @@ ShowMyKeys() {
         SetTimer(ShowMyKeys, -1)                     ; not from inside this window's own event
     }
 }
+
+ResetScreen(layer) => (ResetMyKeys(layer), ShowMyKeys())
 
 CloseMyKeys() {
     global keysGui
@@ -196,10 +198,10 @@ ShowActionForm(o) {
     if nm
         d.AddText("xs y+6 w366 cGray", "Leave the name empty to use what it does.")
     d.AddButton("xs y+12 w110 h34 Default", "Save").OnEvent("Click", Save)
-    d.AddButton("x+8 yp w110 h34", "Cancel").OnEvent("Click", (*) => CloseActionForm())
+    d.AddButton("x+8 yp w110 h34", "Cancel").OnEvent("Click", (*) => AfterEvent(CloseActionForm))
     if o.reset
-        d.AddButton("x+8 yp w130 h34", o.HasProp("resetText") ? o.resetText : "Standard key").OnEvent("Click", (*) => (CloseActionForm(), o.reset.Call()))
-    d.OnEvent("Close", (*) => CloseActionForm()), d.OnEvent("Escape", (*) => CloseActionForm())
+        d.AddButton("x+8 yp w130 h34", o.HasProp("resetText") ? o.resetText : "Standard key").OnEvent("Click", (*) => AfterEvent(CloseActionForm, o.reset))
+    d.OnEvent("Close", (*) => AfterEvent(CloseActionForm)), d.OnEvent("Escape", (*) => AfterEvent(CloseActionForm))
     actionGui := d
     ShowFor(o.action.kind)
     d.Show()
@@ -225,8 +227,7 @@ ShowActionForm(o) {
         if k = "web"
             a.value := WebAddress(v)
         label := nm ? Trim(nm.Value) : "", ic := icon ? icon.v : ""
-        CloseActionForm()
-        o.save.Call(a, label, ic)
+        AfterEvent(CloseActionForm, o.save.Bind(a, label, ic))
     }
 }
 

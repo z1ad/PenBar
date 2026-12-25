@@ -42,6 +42,7 @@ keyboard and what its keys do. It also speaks 15 more languages.
 - **Pen-only writing**, so fingers leave no ink.
 - **Open the pad with a shortcut** or the top button of a Bluetooth pen
   (Settings → General).
+- **Exit PenBar** from the Settings window.
 - Missing accents, such as ą, ě, ő, ř, ş, ț and ů, when you hold a key.
 
 ### Changed

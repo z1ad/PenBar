@@ -1104,7 +1104,7 @@ PostureIs(slate) {
         return
     first := last = -1, last := slate
     if autoMin && bar && !first
-        SetBarState(slate || padVisible ? "full" : "tiny", false)
+        SetBarState(slate || (padVisible && barFullWithPad) ? "full" : "tiny", false)
 }
 
 SetMode(newMode) {
@@ -3502,7 +3502,7 @@ ShowSettings() {
     tabs.UseTab(3)
     g.AddText("Section x30 y50 w420", "Tick the apps to show on the toolbar, then tap one there to open it. "
         . "Add app adds a program. Add button makes one that types text, presses a shortcut or opens a website.")
-    global settingsApps := g.AddListView("xs y+8 w430 h345 Checked -Multi NoSortHdr", ["App", "Status"])
+    global settingsApps := g.AddListView("xs y+8 w430 r12 Checked -Multi NoSortHdr", ["App", "Status"])
     settingsApps.OnEvent("ItemCheck", AppsCheck)
     AppsFill()
     g.AddButton("xs y+8 w139", "Add app...").OnEvent("Click", (*) => ShowAddApp())
@@ -3617,16 +3617,31 @@ ShowSettings() {
         settingsDl.Visible := true
     g.AddText("xs y+24", "PenBar " PENBAR_VERSION)
     g.AddLink("xs y+4", '<a href="' PENBAR_URL '">' PENBAR_URL '</a>')
+    g.AddText("xs y+8 w420", "If you like PenBar, please give it a star on GitHub. It helps other people find it.")
+    g.AddButton("xs y+14 w150", "Exit PenBar").OnEvent("Click", (*) => ExitApp())
 
     tabs.UseTab()
     g.AddButton("x14 y584 w80", "Import...").OnEvent("Click", (*) => ImportSettings())
     g.AddButton("x+8 yp w80", "Export...").OnEvent("Click", (*) => ExportSettings())
     g.AddButton("x+8 yp w130", "Reset to defaults").OnEvent("Click", (*) => ResetSettings())
-    g.AddButton("x402 y584 w88 Default", "Close").OnEvent("Click", (*) => CloseSettings())
-    g.OnEvent("Close", (*) => CloseSettings())
-    g.OnEvent("Escape", (*) => CloseSettings())
+    g.AddButton("x402 y584 w88 Default", "Close").OnEvent("Click", (*) => AfterEvent(CloseSettings))
+    g.OnEvent("Close", (*) => AfterEvent(CloseSettings))
+    g.OnEvent("Escape", (*) => AfterEvent(CloseSettings))
     settingsGui := g
     g.Show()
+}
+
+; Run fns once the event handler that calls this has ended. Every handler that
+; closes or rebuilds its own window must do it this way: destroying a window
+; while one of its handlers runs damages memory, and PenBar crashes a little
+; later somewhere else ("Invalid memory read/write").
+AfterEvent(fns*) {
+    Critical("On")                                   ; the timer waits for the handler to end
+    SetTimer(RunAll, -1)
+    RunAll() {
+        for fn in fns
+            fn()
+    }
 }
 
 ; A drop-down list for a setting: choices are [value, name], fn gets the value.
@@ -3894,8 +3909,8 @@ ShowArrange() {
     d.AddButton("x+6 yp w108 h34", "Add a gap").OnEvent("Click", (*) => ArrangeGap(true))
     d.AddButton("xs y+6 w105 h34", "Remove gap").OnEvent("Click", (*) => ArrangeGap(false))
     d.AddButton("x+6 yp w105 h34", "Reset order").OnEvent("Click", (*) => (ResetBarOrder(), ArrangeFill()))
-    d.AddButton("x+6 yp w108 h34 Default", "Done").OnEvent("Click", (*) => CloseArrange())
-    d.OnEvent("Close", (*) => CloseArrange()), d.OnEvent("Escape", (*) => CloseArrange())
+    d.AddButton("x+6 yp w108 h34 Default", "Done").OnEvent("Click", (*) => AfterEvent(CloseArrange))
+    d.OnEvent("Close", (*) => AfterEvent(CloseArrange)), d.OnEvent("Escape", (*) => AfterEvent(CloseArrange))
     arrangeGui := d
     ArrangeFill()
     d.Show()
@@ -3994,9 +4009,9 @@ ShowAddApp() {
     nm := d.AddEdit("w400")
     d.AddButton("w190", "Browse for a program...").OnEvent("Click", Browse)
     d.AddButton("x+8 yp w95 Default", "Add").OnEvent("Click", AddIt)
-    d.AddButton("x+8 yp w95", "Cancel").OnEvent("Click", (*) => CloseAddApp())
-    d.OnEvent("Close", (*) => CloseAddApp())
-    d.OnEvent("Escape", (*) => CloseAddApp())
+    d.AddButton("x+8 yp w95", "Cancel").OnEvent("Click", (*) => AfterEvent(CloseAddApp))
+    d.OnEvent("Close", (*) => AfterEvent(CloseAddApp))
+    d.OnEvent("Escape", (*) => AfterEvent(CloseAddApp))
     st := {all: SortedByName(InstalledApps(true)), shown: [], target: ""}
     q.OnEvent("Change", Fill)
     lv.OnEvent("ItemSelect", Picked)
@@ -4033,8 +4048,7 @@ ShowAddApp() {
             return MsgBox("Pick an app from the list, or browse for a program.", "Add an app", "Iconi")
         name := Trim(nm.Value) != "" ? Trim(nm.Value) : "App"
         target := st.target
-        CloseAddApp()
-        AddCustomApp(name, target)
+        AfterEvent(CloseAddApp, AddCustomApp.Bind(name, target))
     }
 }
 
@@ -4095,8 +4109,8 @@ ShowLetterRows() {
         edits.Push(d.AddEdit("x+6 yp-3 w294", JoinChars(KbLetterRow(kbLayoutName, A_Index))))
     }
     d.AddButton("xm y+14 w110 h34 Default", "Use it").OnEvent("Click", UseIt)
-    d.AddButton("x+8 yp w110 h34", "Cancel").OnEvent("Click", (*) => CloseLetterRows())
-    d.OnEvent("Close", (*) => CloseLetterRows()), d.OnEvent("Escape", (*) => CloseLetterRows())
+    d.AddButton("x+8 yp w110 h34", "Cancel").OnEvent("Click", (*) => AfterEvent(CloseLetterRows))
+    d.OnEvent("Close", (*) => AfterEvent(CloseLetterRows)), d.OnEvent("Escape", (*) => AfterEvent(CloseLetterRows))
     lettersGui := d
     d.Show()
     UseIt(*) {
@@ -4105,13 +4119,16 @@ ShowLetterRows() {
             d.Opt("+OwnDialogs")
             return MsgBox(p.problem, "My own keyboard layout", "Iconi")
         }
-        CloseLetterRows()
-        KB_LETTER_ROWS["custom"] := p.rows
-        IniWrite(p.rows[1] " " p.rows[2] " " p.rows[3], iniFile, "Keyboard", "customRows")
-        SetKbLayout("custom")
-        if settingsLayout
-            settingsLayout.Choose(KB_LAYOUT_LIST.Length)
+        AfterEvent(CloseLetterRows, UseLetterRows.Bind(p.rows))
     }
+}
+
+UseLetterRows(rows) {
+    KB_LETTER_ROWS["custom"] := rows
+    IniWrite(rows[1] " " rows[2] " " rows[3], iniFile, "Keyboard", "customRows")
+    SetKbLayout("custom")
+    if settingsLayout
+        settingsLayout.Choose(KB_LAYOUT_LIST.Length)
 }
 
 CloseLetterRows() {
