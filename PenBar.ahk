@@ -81,11 +81,16 @@ DELAYS := Map(600, "Fast (0.6 s)", 1000, "Normal (1 s)", 1500, "Slow (1.5 s)", 2
 PAD_H := 230                    ; writing area height (logical pixels)
 ; Button sizes (Settings): icon column width, height of a horizontal bar's and
 ; the pad's buttons, icon font size. A vertical bar uses square buttons.
-SIZES := Map("tiny", {w: 22, h: 28, font: 9}, "small", {w: 26, h: 34, font: 11}, "normal", {w: 30, h: 40, font: 12}, "large", {w: 38, h: 48, font: 14})
+SIZES := Map("tiny", {w: 22, h: 28, font: 9}, "small", {w: 26, h: 34, font: 11}, "normal", {w: 30, h: 40, font: 12}, "large", {w: 38, h: 48, font: 14}, "xlarge", {w: 48, h: 60, font: 18})
 btnSize := IniRead(iniFile, "Bar", "buttonSize", "normal")
 if !SIZES.Has(btnSize)
     btnSize := "normal"
-BTN_H := SIZES[btnSize].h, ICON_W := SIZES[btnSize].w, ICON_FONT := SIZES[btnSize].font
+barScale  := ClampInt(IniInt("Bar", "sizePercent", 100), 60, 200)       ; Settings > Customise: fine tuning
+LABEL_FONT := ClampInt(IniInt("Bar", "textSize", 10), 7, 18)
+BarSize() => ScaledSize(SIZES[btnSize], barScale)                         ; lib\Util.ahk
+BTN_H := BarSize().h, ICON_W := BarSize().w, ICON_FONT := BarSize().font
+THEMES["custom"] := CustomTheme(ColorOr(IniRead(iniFile, "General", "customBack", ""), THEMES["custom"].bg),
+    ColorOr(IniRead(iniFile, "General", "customAccent", ""), THEMES["custom"].active))
 themeName := ThemeId(IniRead(iniFile, "General", "theme", "system"))   ; Settings > Customise
 SetThemeColors()
 
@@ -111,6 +116,8 @@ barOrder   := StrSplit(IniRead(iniFile, "Bar", "order", ""), ",", " ")   ; Setti
 barCtlFirst := IniInt("Bar", "controlsFirst", 0)       ; settings, dock and move at the start of the toolbar
 barStayFull := IniInt("Bar", "stayFull", 0)            ; the whole toolbar, not the minimal view, with the pad closed
 barFullWithPad := IniInt("Bar", "fullWithPad", 1)      ; opening the pad shows the whole toolbar
+barOpacity := ClampInt(IniInt("Bar", "idleOpacity", 100), 20, 100)   ; how solid the bar is while it isn't used, percent
+barAutoHide := IniInt("Bar", "autoHide", 0)            ; a docked bar tucks itself into its edge
 barMinBtn  := IniInt("Bar", "minimizeButton", 0)        ; a minimize button at the end of the toolbar
 tinyItems  := StrSplit(IniRead(iniFile, "Bar", "minimalButtons", "mic"), ",", " ") ; shown next to the one icon
 padStyle   := IniRead(iniFile, "Pad", "style", "combined")   ; "combined" (one pad) or "separate" (switch)
@@ -150,12 +157,15 @@ if !IsListed(KB_SHAPES, kbShape)
 kbNumberRow := IniInt("Keyboard", "numberRow", 1)      ; off: hold the top letters for the digits
 kbHints    := IniInt("Keyboard", "keyHints", 1)        ; Shift symbol in the corner of a key
 kbHoldMs   := IniInt("Keyboard", "holdDelay", 300)     ; hold a key this long for accents
+kbHeightPct := ClampInt(IniInt("Keyboard", "keyHeight", 100), 70, 160)
+kbTextPct  := ClampInt(IniInt("Keyboard", "keyText", 100), 60, 150)
 kbShiftClear := IniInt("Keyboard", "shiftClear", 0)    ; Shift + Backspace empties the whole text box
 HOLD_DELAYS := Map(300, "Short (0.3 s)", 500, "Medium (0.5 s)", 800, "Long (0.8 s)")
 if !HOLD_DELAYS.Has(kbHoldMs)
     kbHoldMs := 300
 INK_COLORS := [["white", "Default", 0xFFFFFF], ["yellow", "Yellow", 0x60E0FF], ["blue", "Light blue", 0xFFC87F],
-               ["green", "Green", 0x7CE07C], ["pink", "Pink", 0xC88FFF]]   ; colours are BGR
+               ["green", "Green", 0x7CE07C], ["pink", "Pink", 0xC88FFF],
+               ["custom", "My own", ThemeBGR(ColorOr(IniRead(iniFile, "Pad", "inkCustom", ""), "E07A1F"))]]   ; colours are BGR
 INK_WIDTHS := [["thin", "Thin", 2], ["medium", "Medium", 3], ["thick", "Thick", 5]]
 inkColorName := IniRead(iniFile, "Pad", "inkColor", "white")
 inkWidthName := IniRead(iniFile, "Pad", "inkWidth", "thin")
@@ -208,6 +218,7 @@ barAll := [], barExpPos := Map(), barMinPos := Map(), barExpSize := [0, 0], barM
 barTinyPos := Map(), barTinySize := [0, 0],
 TIPS := Map(), tipHwnd := 0, padCwL := 0, resizeGhost := 0, barGrip := 0, barLabel := 0,
 miniPen := 0, miniKbd := 0, miniMic := 0, winKbOn := false,
+barIdleTick := 0, barFaded := false, barTucked := false, barTab := 0,       ; ui\Idle.ahk
 vAnchorBottom := false, hAnchorRight := false, palmBtn := 0, inputPane := 0, penIsTouch := false
 padUndoBtn := 0, padRedoBtn := 0, dictPid := 0, kbShownDown := 0, resizeBtn := 0, padChL := 0, padPrevState := "tiny"
 ; pad (handwriting / PenBar keyboard)
@@ -322,11 +333,11 @@ MakeButton(g, icon, label, opt, labelW, handler, hicon := 0) {
         opt := "x+0 yp"
     }
     if labelW {
-        g.SetFont("s10 c" FG " norm", "Segoe UI")
+        g.SetFont("s" LABEL_FONT " c" FG " norm", "Segoe UI")
         b.label := g.AddText(opt " w" labelW " h" BTN_H " +0x200 Background" BTN (icon = "" ? " Center" : ""), label)
         b.ctrls.Push(b.label)
     }
-    fn := (*) => (TipHide(), Flash(b), handler(b))
+    fn := (*) => (TipHide(), Flash(b), BarAwake(), handler(b))
     for c in b.ctrls {
         c.OnEvent("Click", fn)
         c.OnEvent("DoubleClick", fn)      ; quick repeated taps count too
@@ -552,23 +563,26 @@ UpdateBarStates() {
 
 MeasureText(text) {
     static g := 0, cache := Map()
-    if cache.Has(text)
-        return cache[text]
+    key := LABEL_FONT "|" text
+    if cache.Has(key)
+        return cache[key]
     if !g
-        g := Gui(), g.SetFont("s10 norm", "Segoe UI")
+        g := Gui()
+    g.SetFont("s" LABEL_FONT " norm", "Segoe UI")
     g.AddText("xm ym", text).GetPos(, , &w)
-    return cache[text] := w
+    return cache[key] := w
 }
 
 ; The bar is laid out by hand so it can be: horizontal or vertical, with labels
 ; (full or short words, whatever fits) or as a thin strip of icons.
 BuildBar() {
+    BarAwake()
     global bar, extra, writeBtn, kbBtn, winBtn, dockBtn, labelsBtn, collapseBtn, barGrip, miniPen, miniKbd, miniMic
     global BTN_H, barAll, tinyMinis, barExpPos, barMinPos, barExpSize, barMinSize, compactBtn, tinyBtn, barTinyPos, barTinySize
     oldBar := bar
     extra := [], barAll := [], barExpPos := Map(), barMinPos := Map(), barTinyPos := Map()
     vertical := IsVertical()
-    BTN_H := vertical ? ICON_W : SIZES[btnSize].h          ; vertical: square buttons (labels or not)
+    BTN_H := BarBtnH()                                     ; vertical: square buttons (labels or not)
     gap := 3, grp := 10, m := 4, step := ICON_W + gap      ; (AutoHotkey names ignore case: no g / G pair)
     handlers := [WriteButton, DictateButton, SmartUndo, SmartRedo,
         KeysFn("^c"), KeysFn("^v"), BackspaceKey, KeysFn("{Tab}"), EnterKey,
@@ -1060,6 +1074,7 @@ SetBarState(state, remember := true) {
     global barState, barTinyPref, tinyReturn
     if remember
         tinyReturn := ""                             ; expanded / shrunk by hand: stay that way
+    BarAwake()
     if state = barState
         return
     WinGetPos(&ox, &oy, &ow, &oh, bar)
@@ -1131,6 +1146,7 @@ ShowDockMenu(*) {
 
 SetMode(newMode) {
     global mode, floatVertical, lastDock
+    BarAwake()
     SaveAll()
     wasVertical := IsVertical()
     if newMode = "float" && mode != "float" {     ; float keeps the shape of the last dock
@@ -1580,7 +1596,7 @@ BuildPad() {
     clearBtn  := MakeButton(pad, "clear", "", "x0 y0", 0, ClearPad)
     altBtns := []
     loop 3 {
-        b := MakeButton(pad, "", "", "x0 y0", 110, AltFn(A_Index))
+        b := MakeButton(pad, "", "", "x0 y0", AltW(), AltFn(A_Index))
         ShowButton(b, false)
         altBtns.Push(b)
     }
@@ -1623,7 +1639,7 @@ BuildPad() {
 }
 
 ; Smallest pad: a usable writing / keyboard area below the top row.
-MinPadSize() => PadMinSize(padMode, padTopH, padMinW, PAD_BTN_H, A_ScreenDPI, padKeySide = "left" || padKeySide = "right")   ; lib\Util.ahk
+MinPadSize() => PadMinSize(padMode, padTopH, padMinW, PAD_BTN_H, A_ScreenDPI, padKeySide = "left" || padKeySide = "right", kbHeightPct / 100)   ; lib\Util.ahk
 
 
 ; Grow the pad to the minimum size if needed, keeping it on screen.
@@ -1639,14 +1655,15 @@ PadFitMin() {
 
 ; The pad's buttons are the bar's buttons: the size chosen in Settings, square
 ; when the bar is vertical. Called after the bar is rebuilt.
-BarBtnH() => IsVertical() ? ICON_W : SIZES[btnSize].h
+BarBtnH() => Max(IsVertical() ? ICON_W : BarSize().h, barLabels ? LABEL_FONT * 2 : 0)     ; room for big labels
+AltW() => Round(11 * LABEL_FONT)                  ; a suggestion's width
 PadSyncSize() {
     global PAD_BTN_H, padTopH, kbLayoutKey, kbCacheSize
-    static lastW := 0
+    static lastW := 0, lastFont := 0
     h := BarBtnH()
-    if !pad || (PAD_BTN_H = h && lastW = ICON_W)
+    if !pad || (PAD_BTN_H = h && lastW = ICON_W && lastFont = LABEL_FONT)
         return
-    lastW := ICON_W, PAD_BTN_H := h
+    lastW := ICON_W, lastFont := LABEL_FONT, PAD_BTN_H := h
     padTopH := Round((PAD_BTN_H + 8) * A_ScreenDPI / 96)
     btns := [padMicBtn, swapBtn, splitBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn,
              spaceBtn, backBtn, tabBtn, enterBtn]
@@ -1656,6 +1673,8 @@ PadSyncSize() {
         b.h := PAD_BTN_H
         if b.icon && !b.HasProp("draw")
             b.icon.SetFont("s" ICON_FONT)
+        if b.label
+            b.label.SetFont("s" LABEL_FONT)
         for c in b.ctrls
             (c = b.icon) ? c.Move(, , ICON_W, PAD_BTN_H) : c.Move(, , , PAD_BTN_H)
         if b.HasProp("draw")
@@ -1692,9 +1711,9 @@ PadTopRow() {
     limit := padCwL - 4 - (padCloseLeft ? row.Length : 1) * step - 3
     hasAlts := curAlts.Length > 0
     for i, b in altBtns {
-        if hasAlts && i <= curAlts.Length && x + 110 <= limit - (ICON_W + clearBtn.lw + 3) {
-            b.label.Move(x, 4), b.label.Visible := true
-            x += 113
+        if hasAlts && i <= curAlts.Length && x + AltW() <= limit - (ICON_W + clearBtn.lw + 3) {
+            b.label.Move(x, 4, AltW()), b.label.Visible := true
+            x += AltW() + 3
         } else {
             b.label.Visible := false
         }
@@ -1755,7 +1774,7 @@ PadLayout() {
     padCwL := Round(cw * s), chL := Round(ch * s)
     global padChL := chL
     ; "both": the keyboard height follows the width; the writing area gets the rest
-    kbh := padMode = "both" ? PadKbHeight(cw, ch - padTopH, padSquare, A_ScreenDPI) : ch - padTopH
+    kbh := padMode = "both" ? PadKbHeight(cw, ch - padTopH, padSquare, A_ScreenDPI, kbHeightPct / 100) : ch - padTopH
     kbTop := KbOnTop() ? padTopH : ch - kbh, kbEnd := kbTop + kbh
     writeRect := {l: 0, t: KbOnTop() ? kbEnd : padTopH, r: cw, b: padMode != "both" || KbOnTop() ? ch : kbTop}   ; ink goes around the bottom buttons too
     global kbRect := {l: 0, t: kbTop, r: cw, b: kbEnd}
@@ -2205,7 +2224,7 @@ KbStateKey() => kbLayer "|" KbUpper() "|" kbShift "|" kbCaps "|" kbMods["ctrl"] 
 
 KbFont(dc) {
     keyH := kbKeys[1].b - kbKeys[1].t
-    font := DllCall("CreateFontW", "int", -Round(Min(keyH * 0.45, (kbKeys[1].r - kbKeys[1].l) * 0.5)), "int", 0, "int", 0,
+    font := DllCall("CreateFontW", "int", -Round(Min(keyH * 0.45, (kbKeys[1].r - kbKeys[1].l) * 0.5) * kbTextPct / 100), "int", 0, "int", 0,
         "int", 0, "int", 400, "uint", 0, "uint", 0, "uint", 0, "uint", 1, "uint", 0, "uint", 0, "uint", 5, "uint", 0,
         "str", "Segoe UI Symbol", "ptr")
     DllCall("SetBkMode", "ptr", dc, "int", 1)
@@ -3478,7 +3497,7 @@ RaiseOnTop(force := false) {
     global onTopYielded
     fg := DllCall("GetForegroundWindow", "ptr")
     yielded := false
-    for g in [bar, padVisible ? pad : 0] {
+    for g in [bar, padVisible ? pad : 0, barTucked ? barTab : 0] {
         if !g
             continue
         try {
@@ -3532,7 +3551,7 @@ CoveredByFullscreen(h, fg) {
 ; Every change applies at once and is saved; the tray menu has the same toggles.
 ; ============================================================================
 
-settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0, arrangeGui := 0, lettersGui := 0, settingsLayout := 0
+settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0, arrangeGui := 0, lettersGui := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0
 
 ShowSettings() {
     global settingsGui, settingsStatus, settingsDl
@@ -3555,8 +3574,8 @@ ShowSettings() {
     global settingsPlace := g.AddDropDownList("x+2 yp-4 w160 Choose" BarPlace(), names)
     settingsPlace.OnEvent("Change", (c, *) => SetBarPlace(c.Value))
     g.AddText("x+14 yp+4 w40", "Size:")
-    sizes := ["tiny", "small", "normal", "large"]
-    g.AddDropDownList("x+2 yp-4 w130 Choose" IndexOf(sizes, btnSize), ["Tiny", "Small", "Normal", "Large"]).OnEvent("Change", (c, *) => SetButtonSize(sizes[c.Value]))
+    sizes := ["tiny", "small", "normal", "large", "xlarge"]
+    g.AddDropDownList("x+2 yp-4 w130 Choose" IndexOf(sizes, btnSize), ["Tiny", "Small", "Normal", "Large", "Extra large"]).OnEvent("Change", (c, *) => SetButtonSize(sizes[c.Value]))
     g.AddText("xs y+10", "Rows (horizontal bar) or columns (vertical bar):")
     g.AddDropDownList("x+8 yp-4 w50 Choose" barLines, ["1", "2", "3"]).OnEvent("Change", (c, *) => SetBarLines(c.Value))
     g.AddText("xs y+10", "Settings, Dock and Move buttons:")
@@ -3617,6 +3636,8 @@ ShowSettings() {
     for ms, name in HOLD_DELAYS
         names.Push(name), holds.Push(ms), pick := ms = kbHoldMs ? names.Length : pick
     g.AddDropDownList("x+8 yp-4 w240 Choose" pick, names).OnEvent("Change", (c, *) => SetHoldDelay(holds[c.Value]))
+    AddSlider(g, "Key height:", 70, 160, 5, kbHeightPct, "%", SetKeyHeight)
+    AddSlider(g, "Key text size:", 60, 150, 5, kbTextPct, "%", SetKeyText)
 
     ; ---- Typing
     tabs.UseTab(6)
@@ -3636,20 +3657,20 @@ ShowSettings() {
     ; ---- Customise
     tabs.UseTab(7)
     g.AddText("Section x30 y54 w150", "Theme:")
-    names := [], pick := 1
-    for t in THEME_LIST
-        names.Push(t[2]), pick := t[1] = themeName ? A_Index : pick
-    g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetTheme(THEME_LIST[c.Value][1]))
-    g.AddText("xs y+22 w150", "Ink colour:")
-    names := [], pick := 1
-    for c in INK_COLORS
-        names.Push(c[2]), pick := c[1] = inkColorName ? A_Index : pick
-    g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetInk("inkColor", INK_COLORS[c.Value][1]))
-    g.AddText("xs y+14 w150", "Ink thickness:")
-    names := [], pick := 1
-    for wd in INK_WIDTHS
-        names.Push(wd[2]), pick := wd[1] = inkWidthName ? A_Index : pick
-    g.AddDropDownList("x+8 yp-4 w200 Choose" pick, names).OnEvent("Change", (c, *) => SetInk("inkWidth", INK_WIDTHS[c.Value][1]))
+    global settingsTheme := AddChoice(g, "x+8 yp-4 w240", THEME_LIST, themeName, SetTheme)
+    g.AddText("xs y+10 w150", "My own colours:")
+    g.AddButton("x+8 yp-4 w117 h28", "Background...").OnEvent("Click", (*) => SetCustomColor("customBack", PickColor(THEMES["custom"].bg)))
+    g.AddButton("x+6 yp w117 h28", "Highlight...").OnEvent("Click", (*) => SetCustomColor("customAccent", PickColor(THEMES["custom"].active)))
+    g.AddText("xs y+18 w150", "Ink colour:")
+    global settingsInk := AddChoice(g, "x+8 yp-4 w150", INK_COLORS, inkColorName, (v) => SetInk("inkColor", v))
+    g.AddButton("x+6 yp-1 w84 h28", "Pick...").OnEvent("Click", (*) => SetCustomInk(PickColor(BgrHex(INK_COLORS[-1][3]))))
+    g.AddText("xs y+10 w150", "Ink thickness:")
+    AddChoice(g, "x+8 yp-4 w240", INK_WIDTHS, inkWidthName, (v) => SetInk("inkWidth", v))
+    AddSlider(g, "Toolbar size:", 60, 200, 5, barScale, "%", SetBarScale)
+    AddSlider(g, "Label text size:", 7, 18, 1, LABEL_FONT, " pt", SetLabelSize)
+    AddSlider(g, "Toolbar when not used:", 20, 100, 5, barOpacity, "%", SetBarOpacity)
+    g.AddText("xs+158 y+2 w260 cGray", "(100% is solid; less fades it after 3 seconds)")
+    g.AddCheckbox("xs y+12 Checked" barAutoHide, "Tuck a docked toolbar into the edge when it isn't used").OnEvent("Click", (c, *) => SetBarAutoHide(c.Value))
 
     ; ---- General
     tabs.UseTab(1)
@@ -3687,15 +3708,31 @@ AddChoice(g, opt, choices, value, fn) {
     ddl.OnEvent("Change", (c, *) => fn(choices[c.Value][1]))
     return ddl
 }
+; A slider with its value beside it. fn gets the value when it is let go.
+AddSlider(g, label, lo, hi, step, value, unit, fn) {
+    g.AddText("xs y+14 w150", label)
+    sl := g.AddSlider("x+2 yp-4 w196 h28 NoTicks Range" lo "-" hi " Line" step " Page" step, value)
+    txt := g.AddText("x+4 yp+4 w50", value unit)
+    sl.OnEvent("Change", Changed)
+    return sl
+    Changed(c, *) {
+        v := ClampInt(Round(c.Value / step) * step, lo, hi)
+        if c.Value != v
+            c.Value := v
+        txt.Text := v unit
+        fn(v)
+    }
+}
+BgrHex(n) => Format("{:02X}{:02X}{:02X}", n & 0xFF, (n >> 8) & 0xFF, (n >> 16) & 0xFF)
 PadExtraFn(id) => (c, *) => SetPadExtra(id, c.Value)
 
 ; Rebuilt each time it opens, so it always matches the tray menu.
 CloseSettings() {
-    global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace, settingsLayout
+    global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace, settingsLayout, settingsTheme, settingsInk
     CloseAddApp(), CloseArrange(), CloseLetterRows(), CloseMyKeys(), CloseActionForm()
     if settingsGui
         settingsGui.Destroy()
-    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0, settingsLayout := 0
+    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0
 }
 
 ; The bar's buttons, each with a box for the toolbar and one for the minimal
@@ -3777,8 +3814,25 @@ SetMinimalButton(icon, on) {
 }
 
 SetButtonSize(sz) {
-    global btnSize := sz, ICON_W := SIZES[sz].w, ICON_FONT := SIZES[sz].font
+    global btnSize := sz
     IniWrite(sz, iniFile, "Bar", "buttonSize")
+    ApplyBarSize()
+}
+
+SetBarScale(pct) {
+    global barScale := pct
+    IniWrite(pct, iniFile, "Bar", "sizePercent")
+    ApplyBarSize()
+}
+
+SetLabelSize(pt) {
+    global LABEL_FONT := pt
+    IniWrite(pt, iniFile, "Bar", "textSize")
+    ApplyBarSize()
+}
+
+ApplyBarSize() {
+    global ICON_W := BarSize().w, ICON_FONT := BarSize().font
     BuildBar()                                       ; resizes the pad's buttons too
 }
 
@@ -4070,6 +4124,20 @@ SetKbLayout(name) {
     ReloadKeys()
 }
 
+; The height of the keys and the size of their text, in percent.
+SetKeyHeight(pct) {
+    global kbHeightPct := pct
+    IniWrite(pct, iniFile, "Keyboard", "keyHeight")
+    if pad
+        PadFitMin(), PadLayout()
+}
+
+SetKeyText(pct) {
+    global kbTextPct := pct
+    IniWrite(pct, iniFile, "Keyboard", "keyText")
+    RedrawKeyboard()
+}
+
 SetKbShape(shape) {
     global kbShape := shape
     IniWrite(shape, iniFile, "Keyboard", "shape")
@@ -4165,6 +4233,41 @@ SetThemeColors() {
     t := ThemeColors(themeName, themeLight)
     BG := t.bg, BTN := t.btn, BTN_HIT := t.hit, PAD_BG := t.pad, ACTIVE := t.active, FG := t.fg, GRIP := t.grip
     KEY_BG := t.key, KEY_DARK := t.keyDark, KEY_POPUP := t.popup, KEY_HINT := t.hint, THEME_INK := t.ink
+}
+
+; Windows' colour picker, starting at hex: the colour picked, or "".
+PickColor(hex) {
+    static saved := Buffer(64, 0xFF)
+    p := A_PtrSize, cc := Buffer(p = 8 ? 72 : 36, 0)
+    NumPut("uint", cc.Size, cc, 0), NumPut("ptr", settingsGui ? settingsGui.Hwnd : 0, cc, p)
+    NumPut("uint", ThemeBGR(hex), cc, 3 * p), NumPut("ptr", saved.Ptr, cc, 4 * p)
+    NumPut("uint", 0x3, cc, 5 * p)                   ; CC_RGBINIT | CC_FULLOPEN
+    if !DllCall("comdlg32\ChooseColorW", "ptr", cc)
+        return ""
+    c := NumGet(cc, 3 * p, "uint")
+    return Format("{:02X}{:02X}{:02X}", c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF)
+}
+
+; key: "customBack" or "customAccent". The theme changes to the user's own.
+SetCustomColor(key, hex) {
+    if !IsColor(hex)
+        return
+    t := THEMES["custom"]
+    THEMES["custom"] := CustomTheme(key = "customBack" ? hex : t.bg, key = "customAccent" ? hex : IniRead(iniFile, "General", "customAccent", t.active))
+    IniWrite(hex, iniFile, "General", key)
+    SetTheme("custom")
+    if settingsTheme
+        settingsTheme.Choose(THEME_LIST.Length)
+}
+
+SetCustomInk(hex) {
+    if !IsColor(hex)
+        return
+    IniWrite(hex, iniFile, "Pad", "inkCustom")
+    INK_COLORS[-1][3] := ThemeBGR(hex)
+    SetInk("inkColor", "custom")
+    if settingsInk
+        settingsInk.Choose(INK_COLORS.Length)
 }
 
 SetTheme(id) {
@@ -4512,3 +4615,4 @@ SaveAll(*) {
 }
 
 #Include ui\Actions.ahk
+#Include ui\Idle.ahk

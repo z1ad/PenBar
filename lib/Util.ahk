@@ -69,10 +69,10 @@ PAD_MIN_INK := 60, KB_ASPECT := 0.36, KB_MAX_H := 230
 ; top row (topH physical), minW and btnH logical. The writing pad has its keys
 ; (Space, Backspace, Tab, Enter, resize) in one row along the bottom, or in a
 ; column (column) down one side.
-PadMinSize(mode, topH, minW, btnH, dpi, column := false) {
+PadMinSize(mode, topH, minW, btnH, dpi, column := false, kbScale := 1) {
     k := dpi / 96
     w := Round(minW * k)
-    h := mode = "both" ? topH + Round(PAD_MIN_INK * k) + Min(Round(w * KB_ASPECT), Round(KB_MAX_H * k))
+    h := mode = "both" ? topH + Round(PAD_MIN_INK * k) + Round(Min(w * KB_ASPECT, KB_MAX_H * k) * kbScale)
        : mode = "keys" ? topH + Round(170 * k)
        : column ? topH + Round((5 * (btnH + 3) + 4) * k)
        : topH + Round(PAD_MIN_INK * k) + Round((btnH + 8) * k)
@@ -92,11 +92,18 @@ PadKeyButtonPos(side, i, n, cw, ch, w, h) {
     return [m + (i - 1) * step, y]
 }
 
+; Button sizes at pct percent (Settings > Customise), never too small to tap.
+ScaledSize(size, pct) => {w: Max(18, Round(size.w * pct / 100)), h: Max(22, Round(size.h * pct / 100)), font: Max(7, Round(size.font * pct / 100))}
+
+; A number from the settings file, kept between lo and hi.
+ClampInt(n, lo, hi) => Max(lo, Min(hi, n))
+
+; kbScale: taller or shorter keys, from Settings.
 ; Keyboard height in the combined pad: set by its width cw, so the keys keep
 ; their shape; whatever is left of avail goes to the writing area.
-PadKbHeight(cw, avail, square, dpi) {
+PadKbHeight(cw, avail, square, dpi, kbScale := 1) {
     k := dpi / 96
-    want := square ? SquareKbHeight(cw, dpi) : Min(Round(cw * KB_ASPECT), Round(KB_MAX_H * k))
+    want := square ? SquareKbHeight(cw, dpi) : Round(Min(cw * KB_ASPECT, KB_MAX_H * k) * kbScale)
     return Max(Round(90 * k), Min(want, avail - Round(PAD_MIN_INK * k)))
 }
 

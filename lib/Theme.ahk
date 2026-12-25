@@ -15,7 +15,7 @@
 ; [id, name in Settings], in the order Settings lists them
 THEME_LIST := [["system", "Match Windows (default)"], ["dark", "Dark"], ["light", "Light"], ["blue", "Blue"],
     ["green", "Green"], ["purple", "Purple"], ["pink", "Pink"], ["orange", "Orange"], ["yellow", "Yellow"],
-    ["silver", "Silver"], ["black", "Black"]]
+    ["silver", "Silver"], ["black", "Black"], ["custom", "My own colours"]]
 
 THEMES := Map(
     "dark",   {bg: "2B2B2B", btn: "3C3C3C", hit: "6A6A6A", pad: "202020", active: "0F6CBD", fg: "FFFFFF", grip: "AAAAAA",
@@ -39,6 +39,8 @@ THEMES := Map(
     "black",  {bg: "000000", btn: "1A1A1A", hit: "444444", pad: "000000", active: "0F6CBD", fg: "FFFFFF", grip: "999999",
                key: "1C1C1C", keyDark: "111111", popup: "333333", hint: "A0A0A0", ink: "FFFFFF"})
 
+THEMES["custom"] := CustomTheme("1F3A4D", "E07A1F")      ; until the user picks (PenBar.ahk)
+
 ; Names from before 1.2.0's themes were renamed.
 THEME_OLD := Map("darkblue", "blue", "darkgreen", "green")
 
@@ -56,6 +58,48 @@ ThemeColors(id, systemLight) {
     if id = "system"
         id := systemLight ? "light" : "dark"
     return THEMES[id]
+}
+
+; ---- a theme of the user's own ---------------------------------------------------
+IsColor(hex) => !!(hex ~= "i)^[0-9a-f]{6}$")
+ColorOr(hex, default) => IsColor(hex) ? StrUpper(hex) : default
+
+ColorParts(hex) => (n := Integer("0x" hex), [n >> 16, (n >> 8) & 0xFF, n & 0xFF])
+
+; a with t (0..1) of b mixed in.
+MixColors(a, b, t) {
+    p := ColorParts(a), q := ColorParts(b), out := ""
+    loop 3
+        out .= Format("{:02X}", Round(p[A_Index] + (q[A_Index] - p[A_Index]) * t))
+    return out
+}
+
+; How well text of colour a reads on b, 1 to 21 (WCAG's contrast ratio).
+Contrast(a, b) {
+    Lum(hex) {
+        l := 0
+        for i, v in ColorParts(hex)
+            v /= 255, l += (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) * [0.2126, 0.7152, 0.0722][i]
+        return l
+    }
+    x := Lum(a), y := Lum(b)
+    return (Max(x, y) + 0.05) / (Min(x, y) + 0.05)
+}
+
+; Every colour PenBar needs, from the two the user picks: the background and
+; the colour of what is on. Text is white or near black, whichever reads
+; better, and the buttons move away from it when they would swallow it.
+CustomTheme(back, accent) {
+    fg := Contrast("FFFFFF", back) >= Contrast("1A1A1A", back) ? "FFFFFF" : "1A1A1A"
+    if Contrast(fg, back) < 4.5                      ; a strong mid tone, such as pure red
+        fg := "000000"
+    far := fg = "FFFFFF" ? "000000" : "FFFFFF"
+    Shade(t) => (c := MixColors(back, fg, t), Contrast(fg, c) >= 4.5 ? c : MixColors(back, far, t))
+    loop 20                                          ; an accent the text can't be read on is toned down
+        if Contrast(fg, accent) < 3
+            accent := MixColors(accent, far, 0.1)
+    return {bg: back, btn: Shade(0.08), hit: MixColors(back, fg, 0.3), pad: MixColors(back, far, 0.25), active: accent, fg: fg,
+        grip: MixColors(back, fg, 0.65), key: Shade(0.1), keyDark: Shade(0.03), popup: Shade(0.2), hint: MixColors(back, fg, 0.75), ink: fg}
 }
 
 ; "RRGGBB" -> the BGR number GDI wants.

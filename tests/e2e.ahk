@@ -328,6 +328,7 @@ E2ERun() {
     Section("add an app", TestAddApp)
     Section("settings window", TestSettingsWindow)
     Section("customise", TestCustomise)
+    Section("look and idle", TestLook)
     Section("custom keys", TestCustomKeys)
     Section("export, import, reset", TestExportImport)
     Section("tray menu", TestTray)
@@ -384,7 +385,7 @@ TestBarLayouts() {
         mode := m = "floatv" ? "float" : m, floatVertical := m = "floatv"
         for labels in [1, 0]
             for lines in [1, 2, 3]
-                for sz in ["tiny", "small", "normal", "large"]
+                for sz in ["tiny", "small", "normal", "xlarge"]
                     for withApps in [0, 1] {
                         barLabels := labels, barLines := lines, btnSize := sz, ICON_W := SIZES[sz].w, ICON_FONT := SIZES[sz].font
                         for a in apps
@@ -1619,6 +1620,90 @@ TestCustomise() {
     Check("full-screen apps setting", fsYield "|" IniGet("Bar", "hideBehindFullscreen"), "0|0")
     Toggle(CtrlByText(g, "Let full-screen apps (videos, games) cover PenBar"))
     CloseSettings(), HidePad()
+}
+
+; ---- colours, sizes, fading and tucking away --------------------------------------------------------------
+SliderAt(g, label) {                                 ; the slider after a label
+    found := false
+    for c in g {
+        if c.Text == label
+            found := true
+        else if found && c.Type = "Slider"
+            return c
+    }
+    throw Error("no slider " label)
+}
+Slide(c, v) {                                        ; moved and let go, as WM_HSCROLL tells its window
+    c.Value := v
+    SendMessage(0x114, 4 | (v << 16), c.Hwnd, DllCall("GetParent", "ptr", c.Hwnd, "ptr"))   ; TB_THUMBPOSITION
+    Settle()
+}
+TestLook() {
+    global IDLE_MS, barIdleTick
+    ShowSettings(), g := settingsGui, ShowPad()
+    SetCustomColor("customBack", "")
+    Check("colour picker cancelled: nothing changes", themeName, "system")
+    SetCustomColor("customBack", "FFE8D0")
+    Check("my own background", BG "|" themeName "|" IniGet("General", "customBack"), "FFE8D0|custom|FFE8D0")
+    Check("dark text on it", FG, "1A1A1A")
+    Check("the list shows it", settingsTheme.Text, "My own colours")
+    SetCustomColor("customAccent", "FFAA55")
+    Check("my own highlight", ACTIVE, "FFAA55")
+    Check("the pad takes the colours", pad.BackColor, THEMES["custom"].pad)
+    pen := inkPen, SetCustomInk("FF0000")
+    Check("my own ink", inkColorName "|" INK_COLORS[-1][3] "|" (inkPen != pen), "custom|" 0x0000FF "|1")
+    SetInk("inkColor", "white"), SetTheme("system")
+    ; sizes
+    SetMode("float"), SetBarState("full", false)
+    Slide(SliderAt(g, "Toolbar size:"), 150)
+    Check("bigger buttons", IniGet("Bar", "sizePercent") "|" ICON_W "|" BTN_H, "150|45|60")
+    Check("nothing overlaps", BarLayoutProblems(), "")
+    Check("the pad's buttons follow", PAD_BTN_H, BTN_H)
+    Slide(SliderAt(g, "Toolbar size:"), 100)
+    Slide(SliderAt(g, "Label text size:"), 16)
+    Check("bigger labels", IniGet("Bar", "textSize") "|" BarLayoutProblems(), "16|")
+    Slide(SliderAt(g, "Label text size:"), 10)
+    WinMove(, , 800, 520, pad), PadLayout()
+    h := kbH
+    Slide(SliderAt(g, "Key height:"), 140)
+    Ok("taller keys", kbH > h * 1.3 && writeRect.b > writeRect.t + 50)
+    Slide(SliderAt(g, "Key height:"), 100)
+    Slide(SliderAt(g, "Key text size:"), 130)
+    Check("bigger key text", kbTextPct "|" IniGet("Keyboard", "keyText"), "130|130")
+    Slide(SliderAt(g, "Key text size:"), 100)
+    HidePad()
+    ; fading
+    Trans() => WinGetTransparent(bar)
+    MouseMove(5, 900, 0), old := IDLE_MS
+    Slide(SliderAt(g, "Toolbar when not used:"), 40)
+    CloseSettings()
+    IDLE_MS := 200, Sleep(1200)
+    Check("not used: the bar fades", Trans(), 102)
+    ShowPad()
+    Check("the pad opens: solid again", Trans(), "")
+    HidePad(), Sleep(1200)
+    Check("fades again", Trans(), 102)
+    BuildBar()
+    Ok("rebuilt: solid", Trans() = "")
+    SetBarOpacity(100)
+    ; tucking into the edge
+    SetMode("right"), SetBarAutoHide(1), Sleep(1200)
+    Shown(w) => !!DllCall("IsWindowVisible", "ptr", w.Hwnd)
+    Ok("docked and not used: tucked away", !Shown(bar) && Shown(barTab))
+    Check("its tab is at the edge", WinRect(barTab).r, WorkArea().r)
+    for c in barTab
+        Tap(c)
+    Ok("a tap on the tab brings it back", Shown(bar) && !Shown(barTab))
+    Sleep(1200)
+    MouseMove(WinRect(barTab).l + 4, WinRect(barTab).t + 20, 0), Sleep(500)
+    Ok("so does the pointer over it", Shown(bar))
+    MouseMove(5, 900, 0), Sleep(1200)
+    ShowPad()
+    Ok("and opening the pad", Shown(bar))
+    HidePad(), SetMode("float"), Sleep(1200)
+    Ok("a floating bar stays", Shown(bar))
+    SetBarAutoHide(0), IDLE_MS := old
+    SetMode("top"), SetMode("float"), ResetPositions(), SetBarState("tiny", false)
 }
 
 ; ---- keys and buttons of the user's own ----------------------------------------------------------------

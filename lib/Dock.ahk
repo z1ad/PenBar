@@ -144,6 +144,18 @@ PadEdgeRect(edge, wa, x, y, w, h, bar, barMode) {
     return [x, y, w, h]
 }
 
+; The tab a docked bar leaves behind when it tucks itself away: [x, y, w, h],
+; against the same edge, in the middle of where the bar was.
+TabRect(mode, bar, thick, long) {
+    cx := (bar.l + bar.r) // 2, cy := (bar.t + bar.b) // 2
+    switch mode {
+        case "left":  return [bar.l, cy - long // 2, thick, long]
+        case "right": return [bar.r - thick, cy - long // 2, thick, long]
+        case "top":   return [cx - long // 2, bar.t, long, thick]
+    }
+    return [cx - long // 2, bar.b - thick, long, thick]
+}
+
 ; A window pulled back fully onto the work area, shrunk if it is too big.
 FitRect(x, y, w, h, wa) {
     nw := Min(w, wa.r - wa.l), nh := Min(h, wa.b - wa.t)

@@ -211,7 +211,7 @@ Check("old names still load: darkgreen", ThemeId("darkgreen"), "green")
 names := ""
 for t in THEME_LIST
     names .= t[2] ","
-Check("theme names", names, "Match Windows (default),Dark,Light,Blue,Green,Purple,Pink,Orange,Yellow,Silver,Black,")
+Check("theme names", names, "Match Windows (default),Dark,Light,Blue,Green,Purple,Pink,Orange,Yellow,Silver,Black,My own colours,")
 bad := ""
 for id, c in THEMES {                          ; icons and text stand out on every theme
     if Abs(Lum(c.fg) - Lum(c.btn)) < 90 || Abs(Lum(c.fg) - Lum(c.key)) < 90 || Abs(Lum(c.ink) - Lum(c.pad)) < 90
@@ -498,6 +498,32 @@ Check("not past the end", J(MoveEntry(["a", "b", "c"], 3, 1)), "a,b,c")
 ps := Map("x", [4, 4, 30], "y", [37, 4, 30], "set", [77, 4, 30], "grip", [110, 4, 30])
 ControlsFirst(ps, ["set", "grip"], false, 40, 4, 10)
 Check("controls first: move outermost, then the buttons", ps["grip"][1] "," ps["set"][1] "," ps["x"][1] "," ps["y"][1], "4,37,77,110")
+
+; ---- colours and sizes of the user's own -----------------------------------------------------------
+bad := ""
+for back in ["000000", "FFFFFF", "808080", "FF0000", "00FF00", "0000FF", "FFFF00", "7F3FBF", "1F3A4D", "767676", "E07A1F"]
+    for accent in ["000000", "FFFFFF", "E07A1F", "2F80ED"] {
+        t := CustomTheme(back, accent)
+        for part in ["bg", "btn", "key", "keyDark", "popup"]
+            if Contrast(t.fg, t.%part%) < 4.4
+                bad .= back " " part " "
+        if Contrast(t.fg, t.active) < 3
+            bad .= back "/" accent " active "
+        for name in THEMES["dark"].OwnProps()
+            if !t.HasProp(name) || !IsColor(t.%name%)
+                bad .= name " "
+    }
+Check("any colours picked: text can be read on every part", bad, "")
+Check("black on white", Round(Contrast("000000", "FFFFFF")), 21)
+Check("mixing colours", MixColors("000000", "FFFFFF", 0.5), "808080")
+Check("a colour from a hand-edited file", ColorOr("red", "112233") ColorOr("aabbcc", ""), "112233AABBCC")
+z := ScaledSize({w: 30, h: 40, font: 12}, 150)
+Check("bigger buttons", z.w "x" z.h " " z.font, "45x60 18")
+z := ScaledSize({w: 22, h: 28, font: 9}, 60)
+Check("never too small to tap", z.w "x" z.h " " z.font, "18x22 7")
+Check("taller keys", PadKbHeight(500, 1000, false, 96, 1.5), 270)
+Check("tab of a bar tucked into the right edge", J(TabRect("right", {l: 1870, t: 300, r: 1920, b: 700}, 12, 90)), "1908,455,12,90")
+Check("and into the bottom", J(TabRect("bottom", {l: 500, t: 990, r: 1500, b: 1040}, 12, 90)), "955,1028,90,12")
 
 ; ---- keys and buttons of the user's own (lib\Actions.ahk) -----------------------------------------
 for v in ["plain", " both ends ", "two`nlines", "C:\new\s", "a|b", '"quoted"', "\n"]
