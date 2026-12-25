@@ -1,16 +1,14 @@
 ; PenBar desktop tests: what only real input can show. Run by hand, on an
 ; unlocked desktop, with your own PenBar closed (quit it from the tray):
 ;   AutoHotkey64.exe /ErrorStdOut tests\desktop.ahk
-; It opens a small test window, types into it, clicks on it and opens the
-; Windows touch keyboard, so leave the mouse and keyboard alone for about
+; It opens a small test window, types into it and clicks on it, so leave the mouse and keyboard alone for about
 ; half a minute. Prints one line per failure and a summary; exit code 0 = all
 ; passed, 2 = could not run (desktop locked, or PenBar already running).
 ;
 ; Covered here: keys reaching another app (keyboard, handwriting results,
 ; Backspace, undo), going back to the app you were in (TrackActive /
 ; EnsureTarget), spotting a text field (IsEditableFocus), opening and hiding
-; the pad on a click (the tap hook), the Windows touch keyboard button and a
-; live update check against GitHub. PenBar runs in the same sandbox as
+; the pad on a click (the tap hook) and a live update check against GitHub. PenBar runs in the same sandbox as
 ; tests\e2e.ahk (own settings file, no startup shortcut).
 ; Not automated: Win+H voice typing (its window varies between Windows
 ; versions) and pen / touch input (needs the hardware): check those by hand.
@@ -149,15 +147,6 @@ DesktopRun() {
     p := CtrlCenter("Button1")
     Click(p[1], p[2]), Sleep(1500)
     Ok("clicking off it hides the pad", !padVisible)
-
-    ; the Windows touch keyboard
-    WinActivate(TARGET), ControlFocus("Edit1", TARGET), Sleep(300)
-    DefaultKbButton(), Sleep(1500)
-    UpdateKeyboardState()
-    Ok("the Default button opens the Windows touch keyboard", winKbOn)
-    DefaultKbButton(), Sleep(1500)
-    UpdateKeyboardState()
-    Ok("and closes it again", !winKbOn)
 
     ; a live update check
     try IniDelete(iniFile, "General", "lastUpdateCheck")

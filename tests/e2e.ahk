@@ -7,8 +7,8 @@
 ; PENBAR_TEST in PenBar.ahk). Taps are sent to its windows as messages and
 ; the keys it types are caught by a fake text box (outHook), so nothing needs
 ; a real mouse or keyboard and the desktop may even be locked. What only real
-; input can show (typing into another app, tapping its text fields, the
-; Windows touch keyboard, voice typing) is in tests\desktop.ahk.
+; input can show (typing into another app, tapping its text fields,
+; voice typing) is in tests\desktop.ahk.
 
 #Requires AutoHotkey v2.0
 E2E_ONLY := A_Args.Length ? A_Args[1] : ""
@@ -567,8 +567,6 @@ TestBarStates() {
     WinGetPos(, , &w, &h, bar)
     Check("full bar size", Round(w * 96 / A_ScreenDPI) "x" Round(h * 96 / A_ScreenDPI), barExpSize[1] "x" barExpSize[2])
     Ok("full: the toolbar shows", BarItem("undo").icon.Visible && !tinyBtn.icon.Visible)
-    SetBarState("min", false)
-    Ok("minimized: move, Write", barGrip.Visible && miniPen.icon.Visible && !BarItem("undo").icon.Visible)
     SetBarState("tiny")
     Check("tiny chosen by hand: remembered", IniGet("Bar", "tiny"), "1")
     SetBarState("full")
@@ -728,9 +726,9 @@ TestBarButtons() {
     TapBtn(addBtnOf())
     Ok("+ opens Add an app", addAppGui)
     CloseAddApp()
-    KeyboardButton()
-    Ok("the keyboard button opens the pad", padVisible)
-    KeyboardButton()
+    TapBtn(writeBtn)
+    Ok("Write opens the pad", padVisible)
+    TapBtn(writeBtn)
     Ok("and closes it", !padVisible)
     SetBarState("tiny", false)
 }
@@ -767,10 +765,6 @@ TestPad() {
     Ok("keyboard: no writing-pad keys", !spaceBtn.icon.Visible)
     TapBtn(swapBtn)
     Check("swap again: handwriting", padMode, "write")
-    SplitPadMode()
-    Check("split: both", padMode, "both")
-    SplitPadMode()
-    Check("split again: back to the last one", padMode, "write")
     SetPadStyle("combined")
     Check("back to combined", padMode, "both")
     Check("pad style saved", IniGet("Pad", "style"), "combined")
@@ -1763,7 +1757,7 @@ TestProfiles() {
     Ok("another app: all back", Shown() && extra[5].icon.Visible && TapOptions().autoOpen = autoOpen)
     ShowProfiles(1), RemoveProfile(1), RemoveProfile(1)
     Check("removed", profiles.Length "|" IniGet("Profiles", "p1"), "0|")
-    CloseProfiles(), SetBarState("tiny", false), SetTimer(TrackActive, 200)
+    CloseProfiles(), SetBarState("tiny", false), SetTimer(TrackActive, 2000)
 }
 
 TestWords() {
@@ -2064,8 +2058,6 @@ TestMisc() {
     PostureIs(true)
     Check("auto-minimize off: no change", barState, "full")
     autoMin := 1
-    UpdateKeyboardState()
-    Ok("touch keyboard state read", winKbOn = true || winKbOn = false)
     SetBarState("tiny", false)
     SaveAll()
     Ok("positions saved", IniGet("Bar", "x") != "" || IniGet("Bar", "dockX") != "" || IniGet("Bar", "dockY") != "")

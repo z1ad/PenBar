@@ -222,21 +222,20 @@ histWin := 0, histTick := 0, histCaret := ""
 strokes := [], curStroke := 0, penId := 0, mouseInk := false
 inkDC := 0, inkPen := 0, writeRect := {l: 0, t: 0, r: 0, b: 0}, kbRect := {l: 0, t: 0, r: 0, b: 0}, recognizing := false
 
-writeBtn := 0, kbBtn := 0, winBtn := 0, dockBtn := 0, labelsBtn := 0, collapseBtn := 0, compactBtn := 0,
-tinyBtn := 0, tinyReturn := "", barTinyPref := IniInt("Bar", "tiny", 0),
+writeBtn := 0, dockBtn := 0, labelsBtn := 0, collapseBtn := 0, compactBtn := 0,
+tinyBtn := 0, barTinyPref := IniInt("Bar", "tiny", 0),
 lastTool := IniRead(iniFile, "Bar", "lastTool", "write"),       ; "write", "keys" or "mic": the tiny bar's icon
 TOOL_ICON := Map("write", "write", "keys", "keyboard", "both", "write", "mic", "mic"),
-barAll := [], barExpPos := Map(), barMinPos := Map(), barExpSize := [0, 0], barMinSize := [0, 0],
+barAll := [], barExpPos := Map(), barExpSize := [0, 0],
 barTinyPos := Map(), barTinySize := [0, 0],
-TIPS := Map(), tipHwnd := 0, padCwL := 0, resizeGhost := 0, barGrip := 0, barLabel := 0,
-miniPen := 0, miniKbd := 0, miniMic := 0, winKbOn := false,
+TIPS := Map(), tipHwnd := 0, padCwL := 0, resizeGhost := 0, barGrip := 0, miniMic := 0,
 profiles := LoadProfiles(), activeProfile := 0, activeExe := "", profilesGui := 0, profilesList := 0, profileForm := 0,   ; ui\Profiles.ahk
 barIdleTick := 0, barFaded := false, barTucked := false, barTab := 0,       ; ui\Idle.ahk
-vAnchorBottom := false, hAnchorRight := false, palmBtn := 0, inputPane := 0, penIsTouch := false
+vAnchorBottom := false, hAnchorRight := false, penIsTouch := false
 padUndoBtn := 0, padRedoBtn := 0, dictPid := 0, kbShownDown := 0, resizeBtn := 0, padChL := 0, padPrevState := "tiny"
 ; pad (handwriting / PenBar keyboard)
 padMode := IniRead(iniFile, "Pad", "mode", "write"), swapBtn := 0, padMicBtn := 0, spaceBtn := 0, backBtn := 0, tabBtn := 0, enterBtn := 0,
-clearBtn := 0, closeBtn := 0, PAD_BTN_H := 40, splitBtn := 0, lastSingle := "write", lastInkTick := 0, padDrag := 0, padDragTick := 0, lastPenRaw := 0, lastTouchRaw := 0, dismissedEl := 0, kbCorner := 0, resizePtr := 0, tapHook := 0, padFieldSeen := false,
+clearBtn := 0, closeBtn := 0, PAD_BTN_H := 40, lastSingle := "write", lastInkTick := 0, padDrag := 0, padDragTick := 0, lastPenRaw := 0, lastTouchRaw := 0, dismissedEl := 0, kbCorner := 0, resizePtr := 0, tapHook := 0, padFieldSeen := false,
 padResizer := 0, padTopH := 0, padMinW := 0, resizing := false, resizeStart := 0
 padW := IniRead(iniFile, "Pad", "w", ""), padH := IniRead(iniFile, "Pad", "h", "")
 kbPic := 0, kbBmp := 0, kbDC := 0, kbW := 0, kbH := 0, kbOrigin := [0, 0], kbKeys := [], kbLayoutKey := ""
@@ -266,9 +265,8 @@ BuildTrayMenu()
 CheckPosture()
 if !barStayFull
     SetBarState("tiny", false)          ; one icon until the pad opens
-SetTimer(CheckPosture, 1000)
-SetTimer(TrackActive, 200)
-SetTimer(UpdateKeyboardState, 400)
+SetTimer(CheckPosture, 15000)          ; Windows says when these change (OnSettingChange, OnTopEvent);
+SetTimer(TrackActive, 2000)            ; the timers are only in case it didn't
 if updCheck && !PENBAR_TEST && (updLast = "" || DateDiff(A_Now, updLast, "Hours") >= 24)
     SetTimer(() => CheckForUpdate(true), -20000)   ; once a day, a little after start
 OnMessage(0x232, OnExitMove)           ; WM_EXITSIZEMOVE: a drag finished
@@ -382,7 +380,7 @@ PaintCtrl(b, c, color) {
         c.Opt("Background" color), c.Redraw()
 }
 
-; Icons no font has, drawn by PenBar: the Windows logo and "dock to <side>".
+; Icons no font has, drawn by PenBar: "dock to <side>", resize, letters.
 DrawnIcon(kind, bgHex, hL := BTN_H, wL := ICON_W) {
     k := A_ScreenDPI / 96
     w := Round(wL * k), h := Round(hL * k)
@@ -398,15 +396,7 @@ DrawnIcon(kind, bgHex, hL := BTN_H, wL := ICON_W) {
     Fill(x1, y1, x2, y2, br) => (NumPut("int", x1, "int", y1, "int", x2, "int", y2, rc), DllCall("FillRect", "ptr", dc, "ptr", rc, "ptr", br))
     Fill(0, 0, w, h, bg)
     cx := w // 2, cy := h // 2
-    if kind = "win" {                                ; four outlined squares, like the other line icons
-        sz := Round(Min(w, h) * 0.5), half := sz // 2, gp := Max(2, Round(1.6 * k)), t := Max(1, Round(1.2 * k))
-        x0 := cx - half, y0 := cy - half
-        for q in [[0, 0], [1, 0], [0, 1], [1, 1]] {
-            qx := x0 + q[1] * (half + gp // 2), qy := y0 + q[2] * (half + gp // 2), qs := half - gp // 2
-            Fill(qx, qy, qx + qs, qy + t, wb), Fill(qx, qy + qs - t, qx + qs, qy + qs, wb)
-            Fill(qx, qy, qx + t, qy + qs, wb), Fill(qx + qs - t, qy, qx + qs, qy + qs, wb)
-        }
-    } else if InStr(kind, "letters:") = 1 {          ; a button of the user's own without an icon
+    if InStr(kind, "letters:") = 1 {          ; a button of the user's own without an icon
         hf := DllCall("CreateFont", "int", -Round(Min(wL, hL) * 0.45 * k), "int", 0, "int", 0, "int", 0, "int", 600, "uint", 0, "uint", 0,
             "uint", 0, "uint", 1, "uint", 0, "uint", 0, "uint", 5, "uint", 0, "str", "Segoe UI", "ptr")
         of := DllCall("SelectObject", "ptr", dc, "ptr", hf, "ptr")
@@ -442,12 +432,6 @@ DrawnIcon(kind, bgHex, hL := BTN_H, wL := ICON_W) {
             case "dock-right":  Fill(x1 - band, y0, x1, y1, wb)
             case "dock-top":    Fill(x0, y0, x1, y0 + band, wb)
             case "dock-bottom": Fill(x0, y1 - band, x1, y1, wb)
-            case "split":                            ; a line of writing over a row of keys
-                Fill(x0, cy, x1, cy + t, wb)
-                Fill(x0 + 3 * t, y0 + (cy - y0) // 2, x1 - 4 * t, y0 + (cy - y0) // 2 + t, wb)
-                ks := Max(2, Round(2.4 * k)), ky := cy + (y1 - cy - ks) // 2 + t // 2
-                loop 3
-                    kx := x0 + A_Index * bw // 4 - ks // 2, Fill(kx, ky, kx + ks, ky + ks, wb)
         }
     }
     DllCall("DeleteObject", "ptr", bg), DllCall("DeleteObject", "ptr", wb)
@@ -532,31 +516,12 @@ SetActive(b, on) {
     FlashOff(b)
 }
 
-UpdateKeyboardState() {
-    global inputPane
-    on := false
-    try {
-        if !inputPane
-            inputPane := ComObject("{D5120AA3-46BA-44C5-822D-CA8092C1FC72}", "{5752238B-24F0-495A-82F1-2FD593056796}")
-        rc := Buffer(16, 0)
-        ComCall(6, inputPane, "ptr", rc)              ; IFrameworkInputPane::Location
-        on := NumGet(rc, 8, "int") > NumGet(rc, 0, "int")
-    } catch {
-        inputPane := 0
-    }
-    global winKbOn := on
-    UpdateBarStates()
-}
-
 ; Write is on while the pad is showing. Default is on while the Windows touch
 ; keyboard is open. They are independent.
 UpdateBarStates() {
     w := padVisible
-    SetActive(writeBtn, w), SetActive(miniPen, w)
-    SetActive(winBtn, winKbOn)
+    SetActive(writeBtn, w)
     d := DictationOn()
-    if !d && tinyReturn = "mic"                  ; dictation opened from the tiny bar has ended
-        SetTimer(() => TinyReturnCheck("mic"), -1)
     if tinyBtn {
         SetActive(tinyBtn, lastTool = "mic" ? d : padVisible && padMode = lastTool)
         g := Chr(IC[TOOL_ICON[lastTool]])
@@ -596,10 +561,10 @@ OnToolbar(id, usual) => ShownWith(activeProfile, id, usual)       ; lib\Profiles
 
 BuildBar() {
     BarAwake()
-    global bar, extra, writeBtn, kbBtn, winBtn, dockBtn, labelsBtn, collapseBtn, barGrip, miniPen, miniKbd, miniMic
-    global BTN_H, barAll, tinyMinis, barExpPos, barMinPos, barExpSize, barMinSize, compactBtn, tinyBtn, barTinyPos, barTinySize
+    global bar, extra, writeBtn, dockBtn, labelsBtn, collapseBtn, barGrip, miniMic
+    global BTN_H, barAll, tinyMinis, barExpPos, barExpSize, compactBtn, tinyBtn, barTinyPos, barTinySize
     oldBar := bar
-    extra := [], barAll := [], barExpPos := Map(), barMinPos := Map(), barTinyPos := Map()
+    extra := [], barAll := [], barExpPos := Map(), barTinyPos := Map()
     vertical := IsVertical()
     BTN_H := BarBtnH()                                     ; vertical: square buttons (labels or not)
     gap := 3, grp := 10, m := 4, step := ICON_W + gap      ; (AutoHotkey names ignore case: no g / G pair)
@@ -661,7 +626,6 @@ BuildBar() {
         extra.Push(b)
     }
     writeBtn := extra[1]
-    miniPen := MakeButton(bar, "write", "", "x0 y0", 0, WriteButton)
     ; tiny view: one icon showing the pad's last mode (tap expands to the
     ; minimized row, drag moves the bar; see OnMouse)
     tinyBtn := MakeButton(bar, TOOL_ICON.Has(lastTool) ? TOOL_ICON[lastTool] : "write", "", "x0 y0", 0, (*) => 0)
@@ -689,7 +653,6 @@ BuildBar() {
             addBtn.label.Opt("+0x4000")
         Tip(addBtn, "Add an app to the toolbar")
     }
-    Tip(miniPen, BAR_ITEMS[1][4])
     ; minimal view: the one icon, then the buttons chosen in Settings
     miniMic := 0, tinyMinis := [], miniById := Map()
     for i, it in BAR_ITEMS {
@@ -701,8 +664,7 @@ BuildBar() {
             miniMic := b
     }
 
-    minis := [barGrip, miniPen.icon]
-    barAll := [barGrip, labelsBtn.icon, dockBtn.icon, collapseBtn.icon, compactBtn.icon, miniPen.icon, tinyBtn.icon]
+    barAll := [barGrip, labelsBtn.icon, dockBtn.icon, collapseBtn.icon, compactBtn.icon, tinyBtn.icon]
     for b in tinyMinis
         barAll.Push(b.icon)
     for b in extra {
@@ -824,18 +786,6 @@ BuildBar() {
         ctl := endCtl.Clone(), ctl.Push(tail*)
         ControlsFirst(barExpPos, ctl, vertical, BTN_H, m, grp)
     }
-    ; minimized layout (unused now): [move][Write][Dictate], a column when vertical
-    if vertical {
-        y := m
-        for c in minis
-            barMinPos[c] := [m, y, ICON_W], y += BTN_H + gap
-        barMinSize := [ICON_W + 2 * m, y - gap + m]
-    } else {
-        x := m
-        for c in minis
-            barMinPos[c] := [x, m, ICON_W], x += step
-        barMinSize := [x - gap + m, BTN_H + 2 * m]
-    }
     ; tiny layout: [Write] + the buttons chosen for the minimal view, in the
     ; toolbar's order (Write: tap opens the pad, drag moves the bar)
     tinyList := []
@@ -890,7 +840,7 @@ FitColumn(pos, col, colW) {
 }
 
 BarSizeOpt() {
-    sz := barState = "tiny" ? barTinySize : barState = "min" ? barMinSize : barExpSize
+    sz := barState = "tiny" ? barTinySize : barExpSize
     return "w" sz[1] " h" sz[2]
 }
 
@@ -1070,7 +1020,7 @@ UpdateAnchors() {
 
 ; Show either the full bar or the minimized row, without resizing the window.
 ApplyBarLayout() {
-    pos := barState = "tiny" ? barTinyPos : barState = "min" ? barMinPos : barExpPos
+    pos := barState = "tiny" ? barTinyPos : barExpPos
     for c in barAll {
         if pos.Has(c) {
             q := pos[c]
@@ -1086,13 +1036,11 @@ ApplyBarLayout() {
 }
 
 
-; Bar states: "full", "min" (one row: [move][Write][Dictate][shrink][expand])
-; or "tiny" (one icon). The bar keeps the edge it opened from (bottom or right) in place.
+; Bar states: "full" or "tiny" (the minimal view: the pen icon and the buttons
+; chosen for it). The bar keeps the edge it opened from (bottom or right) in place.
 ; remember: the user chose it (kept for next start), not the posture check.
 SetBarState(state, remember := true) {
-    global barState, barTinyPref, tinyReturn
-    if remember
-        tinyReturn := ""                             ; expanded / shrunk by hand: stay that way
+    global barState, barTinyPref
     BarAwake()
     if state = barState
         return
@@ -1148,19 +1096,6 @@ PostureIs(slate) {
     first := last = -1, last := slate
     if autoMin && bar && !first
         SetBarState(slate || padVisible ? "full" : "tiny", false)
-}
-
-ShowDockMenu(*) {
-    m := Menu()
-    m.Add("Dock on right edge (vertical)", (*) => SetMode("right"))
-    m.Add("Dock on left edge (vertical)", (*) => SetMode("left"))
-    m.Add("Dock on top edge", (*) => SetMode("top"))
-    m.Add("Dock on bottom edge (above taskbar)", (*) => SetMode("bottom"))
-    m.Add("Floating", (*) => SetMode("float"))
-    names := Map("right", "Dock on right edge (vertical)", "left", "Dock on left edge (vertical)", "top", "Dock on top edge",
-                 "bottom", "Dock on bottom edge (above taskbar)", "float", "Floating")
-    m.Check(names[mode])
-    m.Show()
 }
 
 SetMode(newMode) {
@@ -1280,22 +1215,6 @@ TinyTap() {
         ShowPad()                                    ; expands the bar too
 }
 
-; Another tool was opened: the bar no longer shrinks back on close.
-ForgetTinyReturn(t) {
-    global tinyReturn
-    if tinyReturn != "" && tinyReturn != t
-        tinyReturn := ""
-}
-
-; The tool opened from the tiny bar was closed: back to the icon.
-TinyReturnCheck(t) {
-    global tinyReturn
-    if tinyReturn = t && barState = "min" {
-        tinyReturn := ""
-        SetBarState("tiny", false)
-    }
-}
-
 ; Remember the last of Write / Keyboard / Dictate used: the tiny bar shows it.
 SetLastTool(t) {
     global lastTool
@@ -1315,20 +1234,6 @@ WriteButton(*) {
         ShowPad("write")
 }
 TogglePad() => WriteButton()
-
-; Keyboard button: show PenBar's keyboard (or hide it if it is showing).
-KeyboardButton(*) {
-    if padVisible && padMode != "write"
-        HidePad(false)
-    else
-        ShowPad("keys")
-}
-
-; Default button: the Windows touch keyboard, separate from the pad.
-DefaultKbButton(*) {
-    ToggleTouchKeyboard()
-    SetTimer(UpdateKeyboardState, -700)
-}
 
 ; Dictate: Windows voice typing (Win+H) into the app you are using.
 ; Dictate: offline speech recognition that types straight into your app, with
@@ -1570,10 +1475,6 @@ HidePad(shrink := true) {
 
 SwapPadMode(*) => SetPadMode(padMode = "write" ? "keys" : "write")
 
-; Split button: handwriting on top and the keyboard below, in one pad. Tap
-; again to go back to the single mode used before.
-SplitPadMode(*) => SetPadMode(padMode = "both" ? lastSingle : "both")
-
 ; The pad shows the handwriting area, PenBar's keyboard, or both ("both").
 SetPadMode(m) {
     global padMode, kbWord, lastSingle
@@ -1581,13 +1482,12 @@ SetPadMode(m) {
     if m != "both"
         lastSingle := m
     IniWrite(m, iniFile, "Pad", "mode")
-    SetLastTool(m), ForgetTinyReturn(m)
+    SetLastTool(m)
     keys := (m = "keys")
     SetTimer(DoRecognize, 0), DiscardInk(), HideAlts()
     kbWord := ""
     swapBtn.icon.Text := Chr(IC[keys ? "write" : "keyboard"])        ; offers the other mode
     Tip(swapBtn, keys ? "Switch to handwriting" : "Switch to keyboard")
-    SetActive(splitBtn, m = "both")
     kbPic.Visible := m != "write"
     PadFitMin()
     PadLayout()
@@ -1609,7 +1509,6 @@ BuildPad() {
     padGrip.OnEvent("Click", PadGripClick)
     padMicBtn := MakeButton(pad, "mic",      "", "x0 y0", 0, DictateButton)
     swapBtn   := MakeButton(pad, "keyboard", "", "x0 y0", 0, SwapPadMode)
-    global splitBtn := MakeButton(pad, "@split", "", "x0 y0", 0, SplitPadMode)
     padUndoBtn := MakeButton(pad, "undo",    "", "x0 y0", 0, SmartUndo)
     padRedoBtn := MakeButton(pad, "redo",    "", "x0 y0", 0, SmartRedo)
     closeBtn  := MakeButton(pad, "close",    "", "x0 y0", 0, (*) => (HidePad(), PadDismissed()))
@@ -1627,7 +1526,6 @@ BuildPad() {
     tabBtn    := MakeButton(pad, "tab",   "", "x0 y0", 0, KeysFn("{Tab}"))
     enterBtn  := MakeButton(pad, "enter", "", "x0 y0", 0, EnterKey)
     Tip(padGrip, "Move (drag)"), Tip(padMicBtn, "Dictate"), Tip(closeBtn, "Close")
-    Tip(splitBtn, "Handwriting and keyboard together")
     Tip(clearBtn, "Clear the ink, or delete the last word"), Tip(padUndoBtn, "Undo"), Tip(padRedoBtn, "Redo")
     Tip(spaceBtn, "Space"), Tip(backBtn, "Backspace"), Tip(tabBtn, "Tab"), Tip(enterBtn, "Enter")
     padMinW := 340
@@ -1686,7 +1584,7 @@ PadSyncSize() {
         return
     lastW := ICON_W, lastFont := LABEL_FONT, PAD_BTN_H := h
     padTopH := Round((PAD_BTN_H + 8) * A_ScreenDPI / 96)
-    btns := [padMicBtn, swapBtn, splitBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn,
+    btns := [padMicBtn, swapBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn,
              spaceBtn, backBtn, tabBtn, enterBtn]
     for b in altBtns
         btns.Push(b)
@@ -1715,7 +1613,7 @@ PadTopRow() {
     step := ICON_W + 3
     ; Dictate, Undo and Redo are on the toolbar, which is fully shown while the
     ; pad is open; Settings can put them here too. Separate panels: [switch].
-    for b in [swapBtn, splitBtn, padMicBtn, padUndoBtn, padRedoBtn]
+    for b in [swapBtn, padMicBtn, padUndoBtn, padRedoBtn]
         b.icon.Visible := false
     row := [padGrip]
     if padStyle = "separate"
@@ -2179,7 +2077,6 @@ KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"], clear
 KbUpper() => KbIsUpper(KbSt())
 
 ; Shift also brings up the symbols on the number / punctuation keys (Shift+2 = @).
-KbShifted(key) => KbIsShifted(key, KbSt())
 
 KbFnKey(key) => KbIsFnKey(key, KbSt())
 
@@ -3311,21 +3208,6 @@ ToggleAutoOpen(*) {
     IniWrite(autoOpen, iniFile, "Pad", "openOnTap"), UpdateTrayChecks()
 }
 
-; Opens/closes the Windows touch keyboard (opens in the layout used last).
-ToggleTouchKeyboard() {
-    tabTip := A_ProgramFiles "\Common Files\microsoft shared\ink\TabTip.exe"
-    if !ProcessExist("TabTip.exe") && FileExist(tabTip) {
-        try Run(tabTip)
-        Sleep(400)
-    }
-    try {
-        tip := ComObject("{4ce576fa-83dc-4F88-951c-9d0782b4e376}", "{37c994e7-432b-4834-a2f7-dce1f13b834b}")
-        ComCall(3, tip, "ptr", DllCall("GetDesktopWindow", "ptr"))
-    } catch {
-        Out("#^o")
-    }
-}
-
 
 ; ============================================================================
 ; App buttons
@@ -3505,6 +3387,7 @@ InstallOnTopHook() {
 OnTopEvent(hook, event, hwnd, idObject, idChild, thread, time) {
     if idObject != 0                                 ; OBJID_WINDOW only
         return
+    SetTimer(TrackActive, -10)
     SetTimer(RaiseOnTop, -100)                       ; once the new window is in front
     SetTimer(RaiseOnTopLate, -700)                   ; and again, for apps that raise themselves late
 }
@@ -4323,7 +4206,7 @@ RefreshTheme() {
         return
     pad.BackColor := PAD_BG
     padGrip.Opt("Background" BTN), padGrip.SetFont("c" FG), padGrip.Redraw()
-    btns := [padMicBtn, swapBtn, splitBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn, spaceBtn, backBtn, tabBtn, enterBtn, resizeBtn]
+    btns := [padMicBtn, swapBtn, padUndoBtn, padRedoBtn, closeBtn, clearBtn, spaceBtn, backBtn, tabBtn, enterBtn, resizeBtn]
     for b in altBtns
         btns.Push(b)
     for b in btns
@@ -4346,6 +4229,8 @@ RefreshTheme() {
 OnSettingChange(wParam, lParam, *) {
     if wParam = 0x2F                                 ; SPI_SETWORKAREA: the taskbar moved or changed size
         return OnDisplayChange()
+    if lParam && StrGet(lParam) = "ConvertibleSlateMode"      ; folded into a tablet, or back
+        return CheckPosture()
     if themeName != "system" || !lParam || StrGet(lParam) != "ImmersiveColorSet"
         return
     if SystemUsesLight() != themeLight
