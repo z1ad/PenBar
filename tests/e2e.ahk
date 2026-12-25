@@ -104,7 +104,7 @@ IniGet(sec, key, def := "") => IniRead(iniFile, sec, key, def)
 ; ---- the fake text box: what PenBar typed -------------------------------------------
 ED := {text: "", events: [], all: false}
 EdReset() {
-    global hist, redoStack, kbWord, curAlts
+    global hist, redoStack, kbWord, curAlts, kbAuto := false
     ED.text := "", ED.events := [], ED.all := false
     hist := [], redoStack := [], kbWord := "", curAlts := []
 }
@@ -331,6 +331,7 @@ E2ERun() {
     Section("look and idle", TestLook)
     Section("per app", TestProfiles)
     Section("custom keys", TestCustomKeys)
+    Section("words and sentences", TestWords)
     Section("shortcut for the pad (settings)", TestPadHotkey)
     Section("export, import, reset", TestExportImport)
     Section("tray menu", TestTray)
@@ -1566,7 +1567,10 @@ TestCustomise() {
             continue
         Choose(DdlWith(g, "AZERTY (French)"), i)
         LayoutKeys()
-        Check(l[1] ": 26 letters", kbCenters.Count, 26)
+        n := 0
+        loop 26
+            n += kbCenters.Has(Chr(96 + A_Index))
+        Check(l[1] ": 26 letters", n, 26)
     }
     Choose(DdlWith(g, "AZERTY (French)"), 1)
     Check("back to QWERTY", kbLayoutName, "qwerty")
@@ -1760,6 +1764,53 @@ TestProfiles() {
     ShowProfiles(1), RemoveProfile(1), RemoveProfile(1)
     Check("removed", profiles.Length "|" IniGet("Profiles", "p1"), "0|")
     CloseProfiles(), SetBarState("tiny", false), SetTimer(TrackActive, 200)
+}
+
+TestWords() {
+    global secretField
+    HidePad(), ShowPad(), KbResetState(), EdReset()
+    Type(s) {
+        loop parse s
+            A_LoopField = " " ? (Sleep(520), KbTap("space")) : KbTap(A_LoopField)
+    }
+    Type("ok. so")
+    Check("a capital after a full stop", ED.text, "ok. So")
+    KbTap("space"), KbTap("space")
+    Check("space twice: a full stop", ED.text, "ok. So. ")
+    Ok("the keys show capitals", KbLabel(KbFind("q")) == "Q")
+    KbTap("shift"), Type("no")
+    Check("Shift: no capital here", ED.text, "ok. So. no")
+    KbTap("space"), KbTap("space"), SmartUndo()
+    Check("undo takes the full stop back", ED.text, "ok. So. no ")
+    SetAutoCaps(false), SetDoubleSpace(false), EdReset()
+    Type("ok. so"), KbTap("space"), KbTap("space")
+    Check("both turned off", ED.text, "ok. so  ")
+    SetAutoCaps(true), SetDoubleSpace(true)
+    ; learning
+    SetLearnWords(true), secretField := false, EdReset()
+    Type("zoltar zoltar ")
+    Check("twice: not yet", LearnedWords().Length, 0)
+    secretField := true, Type("zoltar ")
+    Check("not from a password box", LearnedWords().Length, 0)
+    secretField := false, Type("zoltar ")
+    Check("the third time: learned", JoinList(LearnedWords()), "zoltar")
+    Type("zol")
+    Check("and suggested", JoinList(curAlts), "zoltar")
+    UseLanguage()
+    Check("still there after a restart", WORDS[1], "zoltar")
+    ForgetWords()
+    Ok("forgotten", WORDS[1] != "zoltar" && !FileExist(LearnedFile()))
+    SetLearnWords(false), EdReset()
+    ; every language
+    for l in LANGUAGES {
+        SetLanguage(l[1])
+        Ok("word list: " l[2], WORDS.Length > 5000 && WORD_KEYS.Length = WORDS.Length)
+    }
+    SetLanguage("fr"), Type("eco")
+    Ok("French: accents put in", InArray(curAlts, "école"))
+    EdReset(), InsertText(DisplayWord(SwipeGuesses(Resample([kbCenters["m"], kbCenters["e"], kbCenters["r"], kbCenters["e"]], 30))[1]))
+    Ok("swiped in French", RegExMatch(ED.text, "^m[eè]re "))
+    SetLanguage("auto"), EdReset(), HidePad()
 }
 
 TestPadHotkey() {

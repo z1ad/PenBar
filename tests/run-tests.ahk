@@ -324,6 +324,34 @@ Check("completion puts the apostrophe back", J(Completions(words, "do", 3)), "do
 Check("typing an apostrophe still completes", J(Completions(words, "don'", 3)), "don't")
 Check("nothing typed: no completions", Completions(words, "", 3).Length, 0)
 Check("no word matches", Completions(words, "xyz", 3).Length, 0)
+; other languages
+fr := ["été", "école", "c'est", "élève", "Été"], frk := []
+for w in fr
+    frk.Push(WordKey(w))
+Check("word keys", J(frk) " " WordKey("Straße") WordKey("ŁÓDŹ"), "ete,ecole,cest,eleve,ete strasselodz")
+Check("accents may be left out", J(Completions(fr, "ec", 3, frk, "fr")) " " J(Completions(fr, "ete", 1, frk, "fr")), "école été")
+Check("or typed", J(Completions(fr, "él", 3, frk, "fr")) " " J(Completions(fr, "èl", 3, frk, "fr")), "élève ")
+Check("a capital with an accent", J(Completions(fr, "Éc", 3, frk, "fr")), "École")
+Check("apostrophes put in", J(Completions(fr, "ces", 3, frk, "fr")), "c'est")
+Check("English spellings stay English", DisplayWord("id", false, "sv") DisplayWord("ilk", true, "tr"), "idİlk")
+Check("the language of Windows", LanguageFor("auto", 0x80C) LanguageFor("auto", 0x814) LanguageFor("auto", 0x411) LanguageFor("de", 0x409) LanguageFor("xx", 0x416), "frnbendept")
+; words of the user's own
+cnt := Map()
+Check("learned the third time", CountWord(cnt, "Zoltar") CountWord(cnt, "Zoltar") "|" CountWord(cnt, "Zoltar"), "|Zoltar")
+Check("seen without a capital: that's how it is written", CountWord(cnt, "Floof") CountWord(cnt, "floof") CountWord(cnt, "Floof"), "floof")
+Check("not short ones", CountWord(cnt, "zq") CountWord(cnt, "zq") CountWord(cnt, "zq") cnt.Count, "0")
+; sentences
+Yes(l) {
+    out := ""
+    for t in l
+        out .= NewSentence(t) ? 1 : 0
+    return out
+}
+Check("a new sentence", Yes(["Done. ", "What? ", "Oh! ", "Wait... ", "He said `"no.`" ", "In 2020. "]), "111111")
+Check("not a new sentence", Yes(["Done.", "a, ", "e.g. ", "etc. ", "J. ", "Dr. ", "hello ", ""]), "00000000")
+Check("text left by the steps", HistText([{s: "hello ", removed: ""}, {s: ". ", removed: " "}]), "hello. ")
+Check("two spaces after a word", DoubleSpace("word ") "|" DoubleSpace("word  ") "|" DoubleSpace("done. ") "|" DoubleSpace("a - ") "|" DoubleSpace(" "), " |  |||")
+
 Check("I is a capital", DisplayWord("i"), "I")
 Check("days are capitals", DisplayWord("monday"), "Monday")
 Check("capital first letter", DisplayWord("hello", true), "Hello")
@@ -342,7 +370,8 @@ cen := KbLetterCenters(qk.keys)
 Check("every letter has a centre", cen.Count, 26)
 Check("word path through its letters", Round(WordPath("to", cen)[1][1]) "," Round(WordPath("to", cen)[24][1]), Round(cen["t"][1]) "," Round(cen["o"][1]))
 Check("double letters count once", Round(WordPath("too", cen)[24][1]), Round(cen["o"][1]))
-Check("word with a key not on the keyboard", WordPath("café", cen), 0)
+Check("word with a key not on the keyboard", WordPath("r2d2", cen), 0)
+Check("an accent without a key of its own: the plain letter", Round(WordPath("Café", cen)[24][1]), Round(cen["e"][1]))
 SwipeAlong(w) {                                     ; a swipe through the centres of a word's letters
     pts := []
     loop parse w {

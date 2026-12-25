@@ -149,7 +149,7 @@ KbShapeKeys(keys, kbW, shape, gap, corner := 0) {
 KbLetterCenters(keys) {
     c := Map()
     for kk in keys
-        if kk.k = "char" && kk.v ~= "^[a-z]$"
+        if kk.k = "char" && StrLen(kk.v) = 1 && (kk.v ~= "^[a-zß]$" || !(StrUpper(kk.v) == StrLower(kk.v)))
             c[kk.v] := [(kk.l + kk.r) / 2, (kk.t + kk.b) / 2]
     return c
 }
@@ -165,7 +165,8 @@ KbKeyAt(keys, p) {
 ; st: {layer, shift (0 off, 1 next key, more = held), caps, fn, clear (Shift +
 ; Backspace clears the text box)}.
 ; Letters are capitals when exactly one of Shift / Caps Lock is on.
-KbIsUpper(st) => st.layer = "abc" && (st.caps != (st.shift > 0))
+; auto: PenBar put Shift on for the first letter of a sentence (letters only).
+KbIsUpper(st) => st.layer = "abc" && (st.caps != (st.shift > 0) || (st.HasProp("auto") && st.auto && !st.caps))
 ; c as a capital. In Turkish, i and ı each have their own.
 KbCapital(c, turkish := false) => c = "ı" ? (turkish ? "I" : "İ") : turkish && c == "i" ? "İ" : StrUpper(c)
 ; Shift also brings up the symbols on the number / punctuation keys (Shift+2 = @).

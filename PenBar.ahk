@@ -166,6 +166,12 @@ kbHoldMs   := IniInt("Keyboard", "holdDelay", 300)     ; hold a key this long fo
 kbHeightPct := ClampInt(IniInt("Keyboard", "keyHeight", 100), 70, 160)
 kbTextPct  := ClampInt(IniInt("Keyboard", "keyText", 100), 60, 150)
 kbShiftClear := IniInt("Keyboard", "shiftClear", 0)    ; Shift + Backspace empties the whole text box
+langChoice := IniRead(iniFile, "Keyboard", "language", "auto")      ; suggestions, swipe, handwriting and dictation
+if !LanguageLocale(langChoice)
+    langChoice := "auto"
+learnWords := IniInt("Keyboard", "learnWords", 0)      ; suggest words the user types often
+autoCaps   := IniInt("Keyboard", "autoCapitals", 1)    ; a capital at the start of a sentence
+spaceTwice := IniInt("Keyboard", "doubleSpace", 1)    ; Space twice: ". "
 HOLD_DELAYS := Map(300, "Short (0.3 s)", 500, "Medium (0.5 s)", 800, "Long (0.8 s)")
 if !HOLD_DELAYS.Has(kbHoldMs)
     kbHoldMs := 300
@@ -239,7 +245,8 @@ kbPath := [], kbSwiping := false, kbWord := "", kbQueue := [], altMode := "ink"
 kbMods := Map("ctrl", false, "alt", false, "win", false, "fn", false), kbPopup := 0, kbCaps := false
 kbCache := Map(), kbCacheSize := ""
 kbCenters := Map(), kbTemplates := Map()
-WORDS := LoadWords()
+kbAuto := false, wordCounts := Map(), secretField := ""      ; (set by the tests)
+UseLanguage()                                        ; ui\Words.ahk
 if !TOOL_ICON.Has(lastTool)
     lastTool := "write"
 if padStyle = "separate" {              ; handwriting or keyboard, switched in the pad
@@ -1353,7 +1360,7 @@ StartDictation() {
         } else {
             script := PENBAR_DIR "\dictate.ps1"
         }
-        Run('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' script '" "' DICT_FLAG '" ' ProcessExist(), , "Hide", &dictPid)
+        Run('powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' script '" "' DICT_FLAG '" ' ProcessExist() (langChoice = "auto" ? "" : " " langChoice), , "Hide", &dictPid)
     }
     try FileAppend("", DICT_FLAG)
     EnsureTarget(), ForgetHist()
@@ -1380,8 +1387,10 @@ StopDictation(quit := false) {
         ForgetHist()                      ; the last text in the app is what was said
     try FileDelete(DICT_FLAG)
     SetTimer(WatchDictation, 0)
-    if quit && dictPid
+    if quit && dictPid {
         try ProcessClose(dictPid)
+        dictPid := 0
+    }
     if !quit
         UpdateBarStates()
 }
@@ -2166,7 +2175,7 @@ KbKeyOn(key) {
 }
 
 ; Letters are capitals when exactly one of Shift / Caps Lock is on.
-KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"], clear: kbShiftClear, turkish: kbLayoutName = "turkish"}
+KbSt() => {layer: kbLayer, shift: kbShift, caps: kbCaps, fn: kbMods["fn"], clear: kbShiftClear, turkish: kbLayoutName = "turkish", auto: kbAuto}
 KbUpper() => KbIsUpper(KbSt())
 
 ; Shift also brings up the symbols on the number / punctuation keys (Shift+2 = @).
@@ -2600,13 +2609,17 @@ KbTypeChar(c) {
         return
     }
     TypeChar(c)
-    kbWord := KbWordAfter(kbWord, c)
+    done := kbWord, kbWord := KbWordAfter(kbWord, c)
+    if kbWord = ""
+        LearnWord(done)
     KbShiftUsed()
     ShowCompletions()
 }
 
 KbPress(key) {
-    global kbShift, kbLastShift, kbLayer, kbWord, kbCaps
+    global kbShift, kbLastShift, kbLayer, kbWord, kbCaps, kbAuto
+    if kbAuto && !HistValid()                         ; the cursor has moved since that sentence ended
+        kbAuto := false
     mods := KbModsActive(), shifted := kbShift > 0
     switch key.k {
         case "char":
@@ -2626,6 +2639,10 @@ KbPress(key) {
             HideAlts()
         case "shift":
             ; tap = next letter flips case, double-tap = Caps Lock on
+            if kbAuto && kbLayer = "abc" {            ; no capital here after all
+                kbAuto := false
+                return
+            }
             r := kbLayer = "abc" ? KbShiftTap(kbShift, kbCaps, kbLastShift, A_TickCount) : [!kbShift, kbCaps]
             kbShift := r[1], kbCaps := r[2], kbLastShift := A_TickCount
         case "caps":
@@ -2640,6 +2657,7 @@ KbPress(key) {
         case "redo":
             SmartRedo()
         case "space", "enter", "tab":
+            LearnWord(kbWord)
             if mods || (shifted && key.k != "space") {   ; Shift+Enter: a new line in a chat; Shift+Tab: back
                 SendWithMods("{" key.k "}", shifted)
             } else if key.k = "space" {
@@ -2683,20 +2701,6 @@ TypeChar(c) {
 
 ; ---- word list, suggestions and swipe typing (lib\Words.ahk) -----------------
 
-LoadWords() {
-    if A_IsCompiled {
-        try {                             ; FileInstall starts its line so Ahk2Exe bundles the file
-            FileInstall("words.txt", A_AppData "\PenBar\words.txt", 1)
-        }
-        path := A_AppData "\PenBar\words.txt"
-    } else {
-        path := PENBAR_DIR "\words.txt"
-    }
-    try return ParseWordList(FileRead(path, "UTF-8"))
-    return []
-}
-
-
 ; While typing a word on the keyboard, offer up to 3 completions.
 ShowCompletions() {
     global curAlts, altMode
@@ -2704,7 +2708,7 @@ ShowCompletions() {
         HideAlts()
         return
     }
-    curAlts := Completions(WORDS, kbWord, altBtns.Length), altMode := "complete"
+    curAlts := Completions(WORDS, kbWord, altBtns.Length, WORD_KEYS, wordLang), altMode := "complete"
     ShowAlts()
 }
 
@@ -2754,14 +2758,14 @@ SwipeType(path) {
     best := SwipeGuesses(path)
     if !best.Length
         return
-    cap := kbShift > 0
+    cap := kbShift > 0 || kbAuto
     if kbShift = 1
         kbShift := 0
     kbWord := ""
-    InsertText(kbCaps ? StrUpper(best[1]) : DisplayWord(best[1], cap))
+    InsertText(kbCaps ? StrUpper(best[1]) : DisplayWord(best[1], cap, wordLang))
     curAlts := []
     loop best.Length - 1
-        curAlts.Push(DisplayWord(best[A_Index + 1], cap))
+        curAlts.Push(DisplayWord(best[A_Index + 1], cap, wordLang))
     altMode := "swipe"
     ShowAlts()
     RenderKeyboard()
@@ -2862,7 +2866,7 @@ DoRecognize() {
                 arr[(i - 1) * 2] := Round(p[1] * k), arr[(i - 1) * 2 + 1] := Round(p[2] * k)
             ink.CreateStroke(arr, ComValue(0, 0))
         }
-        ctx := ComObject("msinkaut.InkRecognizerContext")
+        ctx := InkContext()                          ; ui\Words.ahk
         ctx.Strokes := ink.Strokes
         st := Buffer(4, 0)
         res := ctx.Recognize(ComValue(0x4003, st.Ptr))
@@ -2878,6 +2882,7 @@ DoRecognize() {
     }
     if text != "" {
         InsertText(text)
+        LearnText(text)
         kbWord := ""                                 ; a word half-typed on the keyboard has ended
         curAlts := alts, altMode := "ink"
         ShowAlts()
@@ -2993,7 +2998,6 @@ BackspaceKey(*) {
     }
 }
 
-SpaceKey(*) => TypeTracked(" ", "{Space}")
 EnterKey(*) => TypeTracked("`n", "{Enter}")
 
 TypeTracked(str, keys) {
@@ -3017,12 +3021,13 @@ MarkHist() {
     histWin := outHook ? -1 : WinExist("A"), histTick := A_TickCount
     if !outHook
         SetTimer(RecordCaret, -150)
+    UpdateAutoCap()
 }
 
 ForgetHist() {
     global hist, redoStack, histWin, kbWord
     hist := [], redoStack := [], histWin := 0, kbWord := ""
-    HideAlts()
+    HideAlts(), UpdateAutoCap()
 }
 
 RecordCaret() {
@@ -3565,7 +3570,7 @@ CoveredByFullscreen(h, fg) {
 ; Every change applies at once and is saved; the tray menu has the same toggles.
 ; ============================================================================
 
-settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0, arrangeGui := 0, lettersGui := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0, settingsHotkey := 0
+settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, addAppGui := 0, arrangeGui := 0, lettersGui := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0, settingsHotkey := 0, settingsLearned := 0
 
 ShowSettings() {
     global settingsGui, settingsStatus, settingsDl
@@ -3657,7 +3662,18 @@ ShowSettings() {
 
     ; ---- Typing
     tabs.UseTab(6)
-    g.AddCheckbox("Section x30 y50 Checked" autoSpace, "Add a space after each word").OnEvent("Click", (c, *) => (c.Value != autoSpace && ToggleAutoSpace()))
+    g.AddText("Section x30 y54 w150", "Language:")
+    langs := [["auto", "Same as Windows"]]
+    langs.Push(LANGUAGES*)
+    AddChoice(g, "x+8 yp-4 w240", langs, langChoice, SetLanguage)
+    g.AddText("xs y+4 w420 cGray", "(Word suggestions, swiping, handwriting and offline dictation.)")
+    g.AddCheckbox("xs y+16 Checked" autoCaps, "Start sentences with a capital").OnEvent("Click", (c, *) => SetAutoCaps(c.Value))
+    g.AddCheckbox("xs y+8 Checked" spaceTwice, "Space twice types a full stop").OnEvent("Click", (c, *) => SetDoubleSpace(c.Value))
+    g.AddCheckbox("xs y+8 Checked" learnWords, "Learn the words I use often").OnEvent("Click", (c, *) => SetLearnWords(c.Value))
+    global settingsLearned := g.AddButton("x+12 yp-5 w190 h28", ForgetLabel())
+    settingsLearned.OnEvent("Click", (*) => ForgetWords())
+    g.AddText("xs y+4 w420 cGray", "(Kept in a file on this PC only. Words typed into password boxes are never learned.)")
+    g.AddCheckbox("xs y+16 Checked" autoSpace, "Add a space after each word").OnEvent("Click", (c, *) => (c.Value != autoSpace && ToggleAutoSpace()))
     g.AddCheckbox("xs y+8 Checked" undoWord, "Undo outside the pad deletes the last word (not Ctrl+Z)").OnEvent("Click", (c, *) => (c.Value != undoWord && ToggleUndoWord()))
     g.AddText("xs y+16", "Type handwriting after a pause of:")
     names := [], delayList := [], pick := 1
@@ -3750,11 +3766,11 @@ PadExtraFn(id) => (c, *) => SetPadExtra(id, c.Value)
 
 ; Rebuilt each time it opens, so it always matches the tray menu.
 CloseSettings() {
-    global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace, settingsLayout, settingsTheme, settingsInk, settingsHotkey
+    global settingsGui, settingsStatus, settingsDl, settingsApps, settingsPlace, settingsLayout, settingsTheme, settingsInk, settingsHotkey, settingsLearned
     CloseAddApp(), CloseArrange(), CloseLetterRows(), CloseMyKeys(), CloseActionForm(), CloseProfiles()
     if settingsGui
         settingsGui.Destroy()
-    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0, settingsHotkey := 0
+    settingsGui := 0, settingsStatus := 0, settingsDl := 0, settingsApps := 0, settingsPlace := 0, settingsLayout := 0, settingsTheme := 0, settingsInk := 0, settingsHotkey := 0, settingsLearned := 0
 }
 
 ; The bar's buttons, each with a box for the toolbar and one for the minimal
@@ -4640,3 +4656,4 @@ SaveAll(*) {
 #Include ui\Hotkeys.ahk
 #Include ui\Idle.ahk
 #Include ui\Profiles.ahk
+#Include ui\Words.ahk
