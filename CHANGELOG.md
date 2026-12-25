@@ -2,6 +2,25 @@
 
 Each release on GitHub uses its section below as the release notes.
 
+## 1.3.1
+
+**Updating from 1.2.0 or 1.3.0:** those versions ignore the first Exit, so choose
+Exit twice, then replace PenBar.exe. Your settings carry over.
+
+### New
+
+- **Copy and Paste on the pad** (Settings → Pad → Also on the pad), next to
+  Dictate, Undo and Redo.
+
+### Fixed
+
+- **Exit** (in Settings and the tray menu) did nothing the first time.
+- **Reset to defaults** and **Import** didn't restart PenBar, so the new
+  settings didn't take effect.
+- Starting PenBar while it was already running didn't replace the old one.
+- Shortcuts with a number, such as Ctrl+Shift+2, now send the number key itself
+  whatever your Windows keyboard layout, and the keys keep showing the numbers.
+
 ## 1.3.0
 
 PenBar 1.3.0 lets you arrange almost everything: the toolbar, the pad, the

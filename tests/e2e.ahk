@@ -348,6 +348,7 @@ E2ERun() {
     Section("staying on top", TestOnTop)
     Section("updates", TestUpdates)
     Section("tooltips and posture", TestMisc)
+    Section("exit and restart", TestExit)
     E2EFinish()
 }
 
@@ -859,17 +860,23 @@ TestPadLayout() {
     for c in g
         if c.Type = "DDL" && JoinList(ControlGetItems(c)) = "Right,Left"
             closeDdl := c
-    for name in ["Dictate", "Undo", "Redo"]
+    for name in ["Dictate", "Undo", "Redo", "Copy", "Paste"]
         Toggle(CtrlByText(g, name " button"))
-    Ok("Dictate, Undo and Redo on the pad", padMicBtn.icon.Visible && padUndoBtn.icon.Visible && padRedoBtn.icon.Visible)
+    Ok("Dictate, Undo, Redo, Copy and Paste on the pad", padMicBtn.icon.Visible && padUndoBtn.icon.Visible && padRedoBtn.icon.Visible && padCopyBtn.icon.Visible && padPasteBtn.icon.Visible)
+    Check("remembered", IniGet("Pad", "extraButtons"), "mic,undo,redo,copy,paste")
+    SetButtonSize("xlarge")
+    mw := MinPadSize(), WinMove(, , mw[1], mw[2], pad), PadLayout(), KbType("h")
+    Ok("all of them fit on the smallest pad", clearBtn.icon.Visible && Pos(padPasteBtn.icon).r <= Pos(clearBtn.icon).x && Pos(clearBtn.icon).r <= Pos(closeBtn.icon).x)
+    ClearPad(), SetButtonSize("normal")
+    WinMove(, , 1200, 420, pad), PadLayout()
     Choose(closeDdl, 2)
     Ok("Close at the left, Move at the right", Pos(closeBtn.icon).x < 10 && Pos(padGrip).r > padCwL - 10)
     KbType("hel")
-    Ok("suggestions stay clear of the buttons", altBtns[1].label.Visible && Pos(altBtns[1].label).x >= Pos(closeBtn.icon).r && Pos(clearBtn.icon).r <= Pos(padRedoBtn.icon).x)
+    Ok("suggestions stay clear of the buttons", altBtns[1].label.Visible && Pos(altBtns[1].label).x >= Pos(closeBtn.icon).r && Pos(clearBtn.icon).r <= Pos(padPasteBtn.icon).x)
     Choose(closeDdl, 1)
-    for name in ["Dictate", "Undo", "Redo"]
+    for name in ["Dictate", "Undo", "Redo", "Copy", "Paste"]
         Toggle(CtrlByText(g, name " button"))
-    Ok("off again", !padMicBtn.icon.Visible && !padUndoBtn.icon.Visible && Pos(closeBtn.icon).r > padCwL - 10)
+    Ok("off again", !padMicBtn.icon.Visible && !padUndoBtn.icon.Visible && !padCopyBtn.icon.Visible && !padPasteBtn.icon.Visible && Pos(closeBtn.icon).r > padCwL - 10)
     HidePad()
     for i, p in PAD_PLACES {
         Choose(DdlWith(g, "Along the bottom"), i)
@@ -1037,6 +1044,15 @@ TestKeyboardKeys() {
     Ok("Ctrl + Shift + Esc", Sent("^+Esc"))
     KbTap("ctrl"), KbTap("shift"), KbTap("c")
     Ok("Ctrl + Shift + C", Sent("^C"))
+    KbTap("ctrl"), KbTap("shift")
+    Check("Ctrl + Shift: the keys still show numbers", KbLabel(KbFind("2")), "2")
+    KbTap("2")
+    Ok("Ctrl + Shift + 2 is the number key", Sent("^+vk32"))
+    KbTap("win"), KbTap("1")
+    Ok("Win + 1", Sent("#vk31"))
+    KbTap("shift"), KbTap("2")
+    Check("Shift + 2 alone still types @", ED.text, "two @")
+    ED.text := "two "
     KbTap("c")
     Check("and the next letter is a small one", ED.text, "two c")
     KbTap("fn"), KbTap("shift"), KbTap("3")
@@ -1265,6 +1281,8 @@ TestUndoRedo() {
     TapBtn(padUndoBtn)
     TapBtn(padRedoBtn)
     Ok("pad Undo / Redo buttons work", Sent("^z") && Sent("^y"))
+    TapBtn(padCopyBtn), TapBtn(padPasteBtn)
+    Ok("pad Copy / Paste buttons work", Sent("^c") && Sent("^v"))
     HidePad()
 }
 
@@ -2110,3 +2128,108 @@ TestMisc() {
     Check("tap options", TapOptions().autoOpen, autoOpen)
     CheckPosture()                                   ; back to the real posture
 }
+
+; ---- closing PenBar --------------------------------------------------------------------------
+; Another PenBar, with the real tap hook on, is closed or restarted in every way
+; there is. (An exit handler that returns something other than 0 cancels the
+; exit: the hook's did, so PenBar only closed the second time it was asked.)
+TestExit() {
+    kids := Map()
+    try CloseEveryWay(kids)
+    finally CloseKids(kids)
+}
+CloseEveryWay(kids) {
+    for how in ["button", "tray", "reset", "import", "again", "shutdown"]
+        kids[how] := StartKid(how)
+    Began(how, n) => Integer(IniRead(kids[how].ini, "Test", "starts", 0)) >= n
+    Reopened(how) => IniRead(kids[how].ini, "Test", "settings", 0) = 1
+    First(how) => Integer(IniRead(kids[how].ini, "Test", "pid1", 0))
+    Gone(how) => First(how) && !ProcessExist(First(how))
+    Main(pid) {                                      ; its hidden main window
+        DetectHiddenWindows true
+        h := WinExist("ahk_class AutoHotkey ahk_pid " pid)
+        DetectHiddenWindows false
+        return h
+    }
+    for how in kids
+        Ok("(test) started: " how, WaitFor(Began.Bind(how, 1), 15000))
+    PostMessage(0x111, 65307, 0, , Main(First("tray")))                      ; the tray menu's Exit
+    again := kids["again"].run, again()
+    ending := 0
+    try ending := SendMessage(0x11, 0, 0, , Main(First("shutdown")), , , , 4000)   ; WM_QUERYENDSESSION, WM_ENDSESSION
+    try SendMessage(0x16, 1, 0, , Main(First("shutdown")), , , , 4000)
+    Ok("Exit PenBar in Settings closes it", WaitFor(Gone.Bind("button"), 6000))
+    Ok("so does Exit in the tray menu", WaitFor(Gone.Bind("tray"), 6000))
+    Ok("it closes when Windows shuts down", WaitFor(Gone.Bind("shutdown"), 6000))
+    Check("and doesn't hold Windows up", ending, 1)
+    for how, what in Map("reset", "Reset to defaults", "import", "Import", "again", "starting PenBar again") {
+        Ok(what ": the old one closes", WaitFor(Gone.Bind(how), 8000))
+        Ok(what ": a new one runs", WaitFor(Began.Bind(how, 2), 8000))
+    }
+    for how in ["reset", "import"]
+        Ok(how ": Settings opens again", WaitFor(Reopened.Bind(how), 5000))
+    Check("reset: the settings are the defaults", IniRead(kids["reset"].ini, "Bar", "buttonSize", "none"), "none")
+    Check("import: the settings are the file's", IniRead(kids["import"].ini, "Bar", "buttonSize", "none"), "small")
+}
+CloseKids(kids) {                                    ; whatever still runs
+    for how, k in kids
+        loop 2
+            if (pid := Integer(IniRead(k.ini, "Test", "pid" A_Index, 0))) && ProcessExist(pid)
+                ProcessClose(pid)
+    for h in WinGetList("ahk_class #32770")          ; "Could not close the previous instance"
+        if InStr(WinGetTitle(h), "kid-")
+            try ProcessClose(WinGetPID(h))
+}
+
+StartKid(how) {
+    f := E2E_DIR "\kid-" how ".ahk", ini := E2E_DIR "\kid-" how ".ini"
+    IniWrite("large", ini, "Bar", "buttonSize")
+    IniWrite("small", E2E_DIR "\kid-file.ini", "Bar", "buttonSize")
+    FileAppend('HOW := "' how '"`n#Include ' PENBAR_DIR "`n#Include PenBar.ahk`n" KID, f, "UTF-8")
+    Start() {
+        EnvSet("PENBAR_INI", ini)
+        Run('"' A_AhkPath '" /ErrorStdOut "' f '"')
+        EnvSet("PENBAR_INI", iniFile)
+    }
+    Start()
+    return {ini: ini, run: Start}
+}
+
+KID := "
+(
+SetTimer(KidGo, -1000)
+KidGo() {
+    n := Integer(IniRead(iniFile, "Test", "starts", 0)) + 1
+    InstallTapHook()
+    IniWrite(ProcessExist(), iniFile, "Test", "pid" n)
+    IniWrite(n, iniFile, "Test", "starts")
+    if n = 2 {
+        if settingsGui
+            IniWrite(1, iniFile, "Test", "settings")
+        else                                         ; still being made
+            SetTimer(KidSettings, 100)
+        return
+    }
+    if HOW = "button" {
+        ShowSettings()
+        for c in settingsGui
+            if c.Text = "Exit PenBar"
+                PostMessage(0xF5, 0, 0, c.Hwnd)
+    } else if HOW = "reset" {
+        ShowSettings()
+        SetTimer(KidOk, 50)
+        ResetSettings()
+    } else if HOW = "import" {
+        ApplySettings(ReadSettingsFile(RegExReplace(iniFile, "[^\\]+$", "kid-file.ini")))
+        RestartToSettings()
+    }
+}
+KidSettings() {
+    if settingsGui
+        SetTimer(KidSettings, 0), IniWrite(1, iniFile, "Test", "settings")
+}
+KidOk() {
+    if h := WinExist("Reset PenBar settings ahk_class #32770")
+        SetTimer(KidOk, 0), PostMessage(0x111, 1, 0, , h)
+}
+)"

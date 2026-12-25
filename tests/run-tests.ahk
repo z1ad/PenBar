@@ -289,6 +289,7 @@ Check("sorting nothing", SortedByName([]).Length, 0)
 
 ; ---- pad sizes -------------------------------------------------------------------------
 Check("smallest combined pad at 96 dpi", J(PadMinSize("both", 48, 340, 40, 96)), "342," (48 + 60 + Min(Round(340 * 0.36), 230) + 2))
+Check("top row: 3 buttons, Clear and Close fit", PadRowMinW(3, 40), 4 + 3 * 43 + 6 + 40 + 3 + 43 + 4)
 Check("smallest keyboard pad", PadMinSize("keys", 48, 340, 40, 96)[2], 48 + 170 + 2)
 Check("smallest writing pad: top row, some ink, the bottom button row", PadMinSize("write", 48, 340, 40, 96)[2], 48 + 60 + 48 + 2)
 Check("the writing pad goes lower than the keyboard pad", PadMinSize("write", 48, 340, 40, 96)[2] < PadMinSize("keys", 48, 340, 40, 96)[2], true)
@@ -687,6 +688,9 @@ Check("no hint with Shift (the key shows it)", KbKeyHint(k2, st(, 1), 1), "")
 Check("hints off", KbKeyHint(k2, st(), 0), "")
 Check("no hint on a letter", KbKeyHint(kq, st(), 1), "")
 Check("Shift+2 types @", KbKeyChar(k2, st(, 1)), "@")
+sc := st(, 1), sc.mods := true
+Check("in a shortcut it stays 2", KbKeyLabel(k2, sc) KbKeyChar(k2, sc), "22")
+Check("and letters are still capitals", KbKeyLabel(kq, sc), "Q")
 Check("Caps types capitals", KbKeyChar(kq, st(, 0, 1)), "Q")
 Check("accents for e: the letter first", J(KbAltChars("e", false)), "e,è,é,ê,ë,ē,ė,ę,ě")
 missing := ""

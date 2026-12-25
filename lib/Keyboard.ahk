@@ -170,7 +170,8 @@ KbIsUpper(st) => st.layer = "abc" && (st.caps != (st.shift > 0) || (st.HasProp("
 ; c as a capital. In Turkish, i and ı each have their own.
 KbCapital(c, turkish := false) => c = "ı" ? (turkish ? "I" : "İ") : turkish && c == "i" ? "İ" : StrUpper(c)
 ; Shift also brings up the symbols on the number / punctuation keys (Shift+2 = @).
-KbIsShifted(key, st) => st.layer = "abc" && st.shift > 0 && key.k = "char" && KB_HINT.Has(key.v)
+; The numbers stay in a shortcut (mods: Ctrl, Alt or Win is on): Ctrl+Shift+2.
+KbIsShifted(key, st) => !(st.HasProp("mods") && st.mods && key.v ~= "^[0-9]$") && st.layer = "abc" && st.shift > 0 && key.k = "char" && KB_HINT.Has(key.v)
 KbIsFnKey(key, st) => st.fn && st.layer = "abc" && key.k = "char" && KB_FN_KEYS.Has(key.v)
 
 ; What a key shows.

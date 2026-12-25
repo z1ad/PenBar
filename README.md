@@ -98,7 +98,8 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
   another device (bar and pad positions stay with each screen); **Reset to
   defaults** starts over.
 - **Arrange the pad** (Settings → Pad): the keyboard above or below the
-  handwriting, buttons on the side you like, and where it opens.
+  handwriting, buttons on the side you like, Undo, Copy or Paste on the pad, and
+  where it opens.
 - **Settings for one app** (Settings → Apps): other buttons in OneNote than in
   Chrome, or no toolbar at all in your video player.
 - **Open the pad with a shortcut** of your choice, or with the top button of a
