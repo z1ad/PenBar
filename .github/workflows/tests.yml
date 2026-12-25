@@ -2,6 +2,7 @@ name: tests
 
 on:
   push:
+    branches: ["**"]
   pull_request:
 
 jobs:
@@ -20,6 +21,14 @@ jobs:
           $p = Start-Process $ahk -ArgumentList '/ErrorStdOut','/validate','PenBar.ahk' -NoNewWindow -Wait -PassThru
           exit $p.ExitCode
 
+      - name: Check dictate.ps1 (syntax, in the PowerShell that runs it)
+        shell: powershell
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD\dictate.ps1", [ref]$null, [ref]$errors)
+          $errors
+          exit $errors.Count
+
       - name: Unit tests
         shell: pwsh
         run: |
@@ -36,3 +45,13 @@ jobs:
           $p = Start-Process $ahk -ArgumentList '/ErrorStdOut','tests\e2e.ahk' -NoNewWindow -Wait -PassThru -RedirectStandardOutput e2e.txt
           Get-Content e2e.txt
           exit $p.ExitCode
+
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PenBar
+          path: dist/

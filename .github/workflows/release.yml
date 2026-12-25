@@ -1,0 +1,39 @@
+# Pushing a tag such as v1.3.0 builds PenBar.exe and prepares a draft release
+# with the exe, its SHA-256 checksum and that version's section of
+# CHANGELOG.md. Nothing is public until the draft is published on GitHub.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the version and take its notes from the changelog
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $code = Get-Content PenBar.ahk -Raw -Encoding UTF8
+          if ($code -notmatch "PENBAR_VERSION := `"$([regex]::Escape($version))`"" -or $code -notmatch "Ahk2Exe-SetVersion $([regex]::Escape($version))\s") {
+            throw "The tag is $env:GITHUB_REF_NAME, but PenBar.ahk has another version."
+          }
+          $log = (Get-Content CHANGELOG.md -Raw -Encoding UTF8) -replace "`r", ''
+          if ($log -notmatch "(?ms)^## $([regex]::Escape($version))\n(.*?)(?=^## |\z)") { throw "CHANGELOG.md has no section for $version." }
+          Set-Content notes.md $Matches[1].Trim() -Encoding UTF8
+
+      - uses: ./.github/actions/build
+
+      - name: Prepare the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create $env:GITHUB_REF_NAME dist/PenBar.exe dist/PenBar.exe.sha256 --draft --verify-tag --title "PenBar $env:GITHUB_REF_NAME" --notes-file notes.md
+          exit $LASTEXITCODE

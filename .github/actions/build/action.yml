@@ -1,0 +1,35 @@
+name: Build PenBar.exe
+description: Compiles PenBar into dist\ and checks that the exe starts.
+runs:
+  using: composite
+  steps:
+    - name: Install AutoHotkey v2
+      shell: pwsh
+      run: |
+        if (-not (Test-Path "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe")) { choco install autohotkey -y --no-progress }
+
+    - name: Get Ahk2Exe
+      shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        gh release download --repo AutoHotkey/Ahk2Exe --pattern '*.zip' --dir "$env:RUNNER_TEMP\ahk2exe"
+        if ($LASTEXITCODE) { exit 1 }
+        Get-ChildItem "$env:RUNNER_TEMP\ahk2exe\*.zip" | Select-Object -First 1 | Expand-Archive -DestinationPath "$env:RUNNER_TEMP\ahk2exe"
+
+    - name: Build
+      shell: pwsh
+      run: ./build.ps1 -Compiler "$env:RUNNER_TEMP\ahk2exe\Ahk2Exe.exe"
+
+    - name: Check that the exe starts and has its files with it
+      shell: pwsh
+      run: |
+        $env:PENBAR_TEST = '1'
+        $env:PENBAR_INI = "$env:RUNNER_TEMP\PenBar.ini"
+        Set-Content $env:PENBAR_INI "[Keyboard]`nlanguage=fr" -Encoding Unicode
+        $p = Start-Process dist\PenBar.exe -PassThru
+        Start-Sleep 8
+        if ($p.HasExited) { throw "PenBar.exe ended by itself (exit code $($p.ExitCode))." }
+        Stop-Process $p
+        $words = Get-Content "$env:APPDATA\PenBar\words-fr.txt" -Encoding UTF8
+        if ($words.Count -lt 5000) { throw 'The French word list is not in the exe.' }

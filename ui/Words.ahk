@@ -24,6 +24,7 @@ UseLanguage() {
 WordFile(lang) {
     if !A_IsCompiled
         return PENBAR_DIR (lang = "en" ? "\words.txt" : "\words\" lang ".txt")
+    DirCreate(A_AppData "\PenBar")
     dest := A_AppData "\PenBar\words" (lang = "en" ? "" : "-" lang) ".txt"
     try switch lang {                                ; FileInstall starts its line so Ahk2Exe bundles the file
         case "en":
