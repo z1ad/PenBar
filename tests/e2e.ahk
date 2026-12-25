@@ -1,5 +1,5 @@
 ; PenBar end-to-end tests: the real PenBar.ahk, run in this process.
-;   AutoHotkey64.exe /ErrorStdOut tests\e2e.ahk
+;   AutoHotkey64.exe /ErrorStdOut tests\e2e.ahk [section names, a pattern like "pad|docking"]
 ; Prints one line per failure and a summary; exit code 0 = all passed.
 ;
 ; PenBar runs in a sandbox: its own PenBar.ini in a temporary folder, no
@@ -11,6 +11,7 @@
 ; Windows touch keyboard, voice typing) is in tests\desktop.ahk.
 
 #Requires AutoHotkey v2.0
+E2E_ONLY := A_Args.Length ? A_Args[1] : ""
 E2E_DIR := A_Temp "\PenBar-e2e-" A_TickCount
 DirCreate(E2E_DIR)
 EnvSet("PENBAR_TEST", "1")
@@ -45,6 +46,8 @@ E2EError(e, *) {
 }
 Section(name, fn) {
     global e2eSection := name
+    if E2E_ONLY != "" && !(name ~= "i)" E2E_ONLY)
+        return
     E2EPrint("... " name)
     try fn()
     catch as e
@@ -1007,6 +1010,23 @@ TestUndoRedo() {
     SmartUndo()
     Check("Undo outside the pad can delete the last word", ED.text, "some ")
     undoWord := 0
+    ; a tap in the app moves its cursor: nothing PenBar typed may be deleted there
+    EdReset(), KbResetState()
+    KbType("hel")
+    TappedElsewhere()
+    Check("a tap elsewhere: the suggestions go", curAlts.Length "|" kbWord, "0|")
+    KbType("hel")
+    w := curAlts.Length
+    global histWin := 0                              ; the cursor moved without a tap PenBar could see
+    CompletionPick(1)
+    Check("a stale suggestion changes nothing", (w > 0) "|" ED.text, "1|helhel")
+    KbType("hel")
+    histWin := 0
+    ClearPad()
+    Check("nor does Clear", ED.text, "helhelhel")
+    InsertText("word")
+    TappedElsewhere(), SmartUndo()
+    Check("Undo after a tap elsewhere is the app's own", ED.text "|" Sent("^z"), "helhelhelword |1")
     TapBtn(padUndoBtn)
     TapBtn(padRedoBtn)
     Ok("pad Undo / Redo buttons work", Sent("^z") && Sent("^y"))

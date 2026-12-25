@@ -2492,9 +2492,11 @@ ClearPad(*) {
     hadInk := strokes.Length || curStroke
     SetTimer(DoRecognize, 0), DiscardInk()
     if !hadInk {
+        EnsureTarget()
+        if !HistValid()                             ; the cursor has moved: never delete what is there now
+            kbWord := ""
         if kbWord != "" {
             n := StrLen(kbWord), kbWord := ""
-            EnsureTarget()
             Out("{Backspace " n "}")
             HistTrimTyped(hist, n)
         } else if hist.Length && HistValid() {
@@ -2509,6 +2511,8 @@ CompletionPick(i) {
     global kbWord, hist
     w := curAlts[i]
     EnsureTarget()
+    if !HistValid()                                 ; the cursor has moved: the word isn't there any more
+        return ForgetHist()
     n := StrLen(kbWord)
     if n
         Out("{Backspace " n "}")
@@ -2792,8 +2796,8 @@ MarkHist() {
 }
 
 ForgetHist() {
-    global hist, redoStack, histWin
-    hist := [], redoStack := [], histWin := 0
+    global hist, redoStack, histWin, kbWord
+    hist := [], redoStack := [], histWin := 0, kbWord := ""
     HideAlts()
 }
 
@@ -2803,7 +2807,8 @@ RecordCaret() {
 }
 
 ; PenBar only undoes its own words while you are still in the same spot:
-; same window, no physical typing since, and the text cursor has not moved.
+; same window, no physical typing since, no tap in the app (TapHookProc; many
+; apps don't say where their cursor is) and the text cursor has not moved.
 HistValid() {
     if outHook                                  ; under test: the test's text box never moves
         return histWin != 0
@@ -2921,6 +2926,8 @@ TapHookProc(nCode, wParam, lParam) {
             DllCall("GetCursorInfo", "ptr", ci)          ; flag 2: cursor hidden for pen / touch input
             down := {x: x, y: y, t: A_TickCount, kind: kind, extra: extra, hidden: NumGet(ci, 4, "uint") & 2,
                 own: OwnWindowAt(x, y)}
+            if !down.own
+                SetTimer(TappedElsewhere, -1)        ; not in here: the hook must answer at once
         } else if down {
             d := down, down := 0
             d.dx := x - d.x, d.dy := y - d.y, d.ms := A_TickCount - d.t
@@ -2929,6 +2936,13 @@ TapHookProc(nCode, wParam, lParam) {
         }
     }
     return DllCall("CallNextHookEx", "ptr", 0, "int", nCode, "ptr", wParam, "ptr", lParam, "ptr")
+}
+
+; A tap in another app may have moved its text cursor: what PenBar typed is
+; no longer just before it, so Undo, Clear and suggestions must not delete there.
+TappedElsewhere() {
+    if histWin || kbWord != "" || curAlts.Length
+        ForgetHist()
 }
 
 ; Is the window under the point one of PenBar's (bar, pad, popups)? Checked
