@@ -1695,8 +1695,13 @@ TestLook() {
         Tap(c)
     Ok("a tap on the tab brings it back", Shown(bar) && !Shown(barTab))
     Sleep(1200)
-    MouseMove(WinRect(barTab).l + 4, WinRect(barTab).t + 20, 0), Sleep(500)
-    Ok("so does the pointer over it", Shown(bar))
+    MouseMove(WinRect(barTab).l + 4, WinRect(barTab).t + 20, 0)
+    loop 40                                          ; (with this short wait it soon tucks away again)
+        if seen := Shown(bar)
+            break
+        else
+            Sleep(25)
+    Ok("so does the pointer over it", seen)
     MouseMove(5, 900, 0), Sleep(1200)
     ShowPad()
     Ok("and opening the pad", Shown(bar))
@@ -1719,9 +1724,10 @@ FormFields(g) {                                      ; the form's edits, drop-do
     return f
 }
 TestProfiles() {
-    global e2eExpectDialog, activeExe
+    global e2eExpectDialog, frontExe
+    InFront(exe) => (frontExe := exe, AppChanged(0))
     Shown() => DllCall("IsWindowVisible", "ptr", bar.Hwnd)
-    SetTimer(TrackActive, 0)                         ; this test says which app is in front
+    InFront("other.exe")                             ; this test says which app is in front
     HidePad(), SetBarState("full", false), ShowSettings()
     ShowProfiles(), Tap(CtrlByText(profilesGui, "Add..."))
     e2eExpectDialog := "Pick an app"
@@ -1745,19 +1751,24 @@ TestProfiles() {
     Check("and another", IniGet("Profiles", "p2"), "video.exe|1|never|*")
     CloseSettings()
     Check("read back", LoadProfiles().Length, 2)
-    UseProfile(ProfileFor(profiles, "onenote.exe"))
+    InFront("onenote.exe")
     Ok("own buttons: Write and Undo", extra[1].icon.Visible && extra[3].icon.Visible && !extra[2].icon.Visible && !extra[5].icon.Visible)
     Check("nothing overlaps", BarLayoutProblems(), "")
-    UseProfile(ProfileFor(profiles, "video.exe"))
+    InFront("video.exe")
     Ok("toolbar hidden", !Shown())
     ShowPad(), HidePad(), SetBarState("tiny", false), SetBarState("full", false)
     Ok("and it stays hidden", !Shown())
     Ok("no pad on tap", !TapOptions().autoOpen)
-    UseProfile(0)
+    InFront("other.exe")
     Ok("another app: all back", Shown() && extra[5].icon.Visible && TapOptions().autoOpen = autoOpen)
+    SetTimer(BuildBar, 1)                            ; asked to rebuild while it is rebuilding
+    loop 15
+        BuildBar(), Sleep(1)
+    SetTimer(BuildBar, 0)
+    Ok("rebuilding twice at once is safe", Shown() && extra[5].icon.Visible)
     ShowProfiles(1), RemoveProfile(1), RemoveProfile(1)
     Check("removed", profiles.Length "|" IniGet("Profiles", "p1"), "0|")
-    CloseProfiles(), SetBarState("tiny", false), SetTimer(TrackActive, 2000)
+    CloseProfiles(), SetBarState("tiny", false), frontExe := ""
 }
 
 TestWords() {

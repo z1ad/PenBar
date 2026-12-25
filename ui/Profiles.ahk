@@ -17,8 +17,9 @@ SaveProfiles() {
 }
 
 ; Another app came to the front (TrackActive), or the profiles changed.
+; frontExe: the tests say which app it is.
 AppChanged(hwnd) {
-    global activeExe := profiles.Length ? WindowExe(hwnd) : ""
+    global activeExe := !profiles.Length ? "" : frontExe != "" ? frontExe : WindowExe(hwnd)
     UseProfile(ProfileFor(profiles, activeExe))
 }
 

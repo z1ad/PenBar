@@ -229,7 +229,7 @@ TOOL_ICON := Map("write", "write", "keys", "keyboard", "both", "write", "mic", "
 barAll := [], barExpPos := Map(), barExpSize := [0, 0],
 barTinyPos := Map(), barTinySize := [0, 0],
 TIPS := Map(), tipHwnd := 0, padCwL := 0, resizeGhost := 0, barGrip := 0, miniMic := 0,
-profiles := LoadProfiles(), activeProfile := 0, activeExe := "", profilesGui := 0, profilesList := 0, profileForm := 0,   ; ui\Profiles.ahk
+profiles := LoadProfiles(), activeProfile := 0, activeExe := "", frontExe := "", profilesGui := 0, profilesList := 0, profileForm := 0,   ; ui\Profiles.ahk
 barIdleTick := 0, barFaded := false, barTucked := false, barTab := 0,       ; ui\Idle.ahk
 vAnchorBottom := false, hAnchorRight := false, penIsTouch := false
 padUndoBtn := 0, padRedoBtn := 0, dictPid := 0, kbShownDown := 0, resizeBtn := 0, padChL := 0, padPrevState := "tiny"
@@ -559,7 +559,15 @@ ShowBar(opt := "") => bar.Show((BarOff() ? "Hide " : "NA ") opt)
 BarOff() => activeProfile && activeProfile.hide
 OnToolbar(id, usual) => ShownWith(activeProfile, id, usual)       ; lib\Profiles.ahk: this app may have its own buttons
 
+; Critical: a timer or event that also rebuilds the bar (another app came to the
+; front, the screen turned) waits its turn instead of destroying it half-built.
 BuildBar() {
+    before := Critical("On")
+    BuildBarNow()
+    Critical(before)
+}
+
+BuildBarNow() {
     BarAwake()
     global bar, extra, writeBtn, dockBtn, labelsBtn, collapseBtn, barGrip, miniMic
     global BTN_H, barAll, tinyMinis, barExpPos, barExpSize, compactBtn, tinyBtn, barTinyPos, barTinySize
