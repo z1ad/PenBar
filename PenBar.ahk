@@ -137,6 +137,7 @@ padKeysTop  := IniInt("Pad", "keyboardOnTop", 0)       ; combined pad: the keybo
 padKeySide  := IniRead(iniFile, "Pad", "keyButtons", "bottomleft")   ; Space, Backspace, Tab, Enter on the writing pad
 padCloseLeft := IniInt("Pad", "closeLeft", 0)          ; Close at the left, Move at the right
 padExtras   := StrSplit(IniRead(iniFile, "Pad", "extraButtons", ""), ",", " ")   ; "mic", "undo", "redo" on the pad too
+padPenOnly  := IniInt("Pad", "penOnly", 0)            ; fingers don't write (they still press keys and buttons)
 padOpensAt  := IniRead(iniFile, "Pad", "opensAt", "last")
 PAD_KEY_SIDES := [["bottomleft", "Bottom left"], ["bottomcenter", "Bottom centre"], ["bottomright", "Bottom right"],
     ["left", "Down the left side"], ["right", "Down the right side"]]
@@ -1882,7 +1883,7 @@ OnPointer(wParam, lParam, msg, hwnd) {
         p := ScreenToPad(lParam)
         if !InWriteArea(p)
             return              ; let the system handle it
-        if t = 2 && IsPalm(id)
+        if !MayWrite(t = 2 ? "touch" : "pen", padPenOnly, t = 2 && IsPalm(id))   ; lib\TapRules.ahk
             return 0
         if penId {
             if t = 3 && penIsTouch
@@ -3617,7 +3618,8 @@ ShowSettings() {
         g.AddCheckbox((A_Index = 1 ? "xs+8 y+6" : "x+14 yp") " Checked" InArray(padExtras, pair[1]), pair[2]).OnEvent("Click", PadExtraFn(pair[1]))
     g.AddText("xs y+14 w170", "The pad opens:")
     AddChoice(g, "x+8 yp-4 w200", PAD_PLACES, padOpensAt, (v) => SetPadOption("padOpensAt", "opensAt", v))
-    g.AddCheckbox("xs y+18 Checked" autoOpen, "Open the pad when tapping a text field").OnEvent("Click", (c, *) => (c.Value != autoOpen && ToggleAutoOpen()))
+    g.AddCheckbox("xs y+18 Checked" padPenOnly, "Write with the pen only: fingers and palms leave no ink").OnEvent("Click", (c, *) => SetPadOption("padPenOnly", "penOnly", c.Value))
+    g.AddCheckbox("xs y+8 Checked" autoOpen, "Open the pad when tapping a text field").OnEvent("Click", (c, *) => (c.Value != autoOpen && ToggleAutoOpen()))
     g.AddCheckbox("xs y+8 Checked" tabletOnly, "Only in tablet mode (not with the keyboard attached)").OnEvent("Click", (c, *) => SetTabletOnly(c.Value))
     g.AddCheckbox("xs y+8 Checked" openOnClick, "Mouse clicks on a text field open it too").OnEvent("Click", (c, *) => (c.Value != openOnClick && ToggleOpenOnClick()))
 
@@ -3847,7 +3849,7 @@ SetPadStyle(st) {
 
 ; One of the pad's layout settings: its variable, its name in PenBar.ini.
 SetPadOption(name, key, value) {
-    global padKeysTop, padKeySide, padCloseLeft, padOpensAt
+    global padKeysTop, padKeySide, padCloseLeft, padOpensAt, padPenOnly
     %name% := value
     IniWrite(value, iniFile, "Pad", key)
     if pad

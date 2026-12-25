@@ -66,3 +66,7 @@ TapAction(gesture, kind, edit, s, o) {
     }
     return s.padVisible && s.fieldSeen ? "hide" : "none"
 }
+
+; May this touch down draw on the writing area? A resting palm never does, a
+; finger only when writing isn't kept to the pen.
+MayWrite(kind, penOnly, palm) => kind = "touch" ? !palm && !penOnly : true

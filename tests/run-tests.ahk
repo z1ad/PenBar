@@ -96,6 +96,8 @@ for kind in ["pen", "touch"]
 Check("small movement is a tap", TapGesture(5, -4, 1), "tap")
 Check("tap threshold scales with DPI", TapGesture(15, 0, 1.5), "tap")
 Check("a quick straight pen stroke is just a drag (no pen swipes)", TapGesture(120, 10, 1), "drag")
+Check("pen, finger, palm write", MayWrite("pen", false, false) MayWrite("touch", false, false) MayWrite("touch", false, true), "110")
+Check("with pen only", MayWrite("pen", true, false) MayWrite("touch", true, false) MayWrite("touch", true, true), "100")
 Check("a drag on a text field does nothing", TapAction("drag", "pen", true, State(false), Opts()), "none")
 Check("a drag never asks UI Automation", NeedsFocusCheck("drag", "pen", true, Opts()), false)
 Check("a drag never hides the pad", TapAction("drag", "pen", false, State(true, true), Opts()), "none")
