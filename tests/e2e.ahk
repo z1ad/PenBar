@@ -29,8 +29,6 @@ e2eExpectDialog := ""
 ; ---- framework ------------------------------------------------------------------
 Check(name, got, want) {
     global e2ePassed, e2eFailed, e2eOut
-    if EnvGet("E2E_TRACE") != ""                     ; to find where they hang
-        E2EPrint("    " name)
     if got == want
         e2ePassed++
     else

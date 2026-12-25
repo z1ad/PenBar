@@ -37,46 +37,6 @@ jobs:
           Get-Content out.txt
           exit $p.ExitCode
 
-      - name: Find the hang (temporary)
-        shell: pwsh
-        timeout-minutes: 7
-        run: |
-          $ahk = "C:\Program Files\AutoHotkey\v2\AutoHotkey64.exe"
-          $cdb = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue
-          "cdb: $cdb"
-          $env:E2E_TRACE = '1'
-          foreach ($i in 1..5) {
-            $p = Start-Process $ahk -ArgumentList '/ErrorStdOut','tests\e2e.ahk','"start-up|bar|arrange|docking|screens|pad"' -NoNewWindow -PassThru -RedirectStandardOutput "t$i.txt"
-            $null = $p.Handle
-            if ($p.WaitForExit(75000)) { "run ${i}: ended"; continue }
-            "run ${i}: HANG"
-            Get-Content "t$i.txt" -Tail 6
-            $c = $p.TotalProcessorTime; Start-Sleep 2; $p.Refresh(); "cpu in 2 s: $(($p.TotalProcessorTime - $c).TotalSeconds)"
-            Add-Type @'
-          using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
-          public class W {
-            delegate bool P(IntPtr h, IntPtr l);
-            [DllImport("user32")] static extern bool EnumWindows(P p, IntPtr l);
-            [DllImport("user32")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-            [DllImport("user32", CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
-            [DllImport("user32")] static extern bool IsWindowVisible(IntPtr h);
-            [DllImport("user32")] static extern int GetWindowLong(IntPtr h, int i);
-            [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, int[] r);
-            [DllImport("user32")] static extern bool GetUpdateRect(IntPtr h, int[] r, bool e);
-            public static List<string> List(uint want) {
-              var o = new List<string>();
-              EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid == want) {
-                var s = new StringBuilder(200); GetWindowText(h, s, 200); var r = new int[4]; var u = new int[4]; GetWindowRect(h, r); bool d = GetUpdateRect(h, u, false);
-                o.Add(h.ToString("X") + " '" + s + "' visible=" + IsWindowVisible(h) + " ex=" + GetWindowLong(h, -20).ToString("X") + " rect=" + string.Join(",", r) + " dirty=" + d + " " + string.Join(",", u)); }
-                return true; }, IntPtr.Zero);
-              return o; } }
-          '@
-            [W]::List($p.Id)
-            $steps = "bp win32u!NtUserMessageCall; bp win32u!NtUserSetWindowPos; bp win32u!NtUserInvalidateRect; bp win32u!NtUserRedrawWindow; " + ("g; r rip,rcx,rdx; " * 24) + "kn 40; q"
-            if ($cdb) { & $cdb.FullName -p $p.Id -c $steps 2>&1 | Select-Object -Last 150 }
-            $p.Kill(); break
-          }
-
       - name: End-to-end tests
         shell: pwsh
         timeout-minutes: 8
