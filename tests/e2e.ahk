@@ -20,7 +20,7 @@ e2ePassed := 0, e2eFailed := 0, e2eOut := "", e2eSection := ""
 OnError(E2EError)
 SetTimer(E2ERun, -1500)                              ; once PenBar has started
 SetTimer(() => (E2EPrint(e2eOut "TIMEOUT: still running after 5 minutes (in " e2eSection ")"), ExitApp(3)), -300000)
-SetTimer(DialogWatch, 500)                           ; no message box may wait for a click
+SetTimer(DialogWatch, 100)                           ; no message box may wait for a click
 e2eExpectDialog := ""
 
 #Include %A_ScriptDir%\..
@@ -48,13 +48,22 @@ Section(name, fn) {
     global e2eSection := name
     if E2E_ONLY != "" && !(name ~= "i)" E2E_ONLY)
         return
-    E2EPrint("... " name)
+    E2EPrint("... " name), t := A_TickCount
     try fn()
     catch as e
         E2EError(e)
     Settle()
+    E2EPrint("    " Round((A_TickCount - t) / 1000, 1) " s")
 }
-Settle(ms := 60) => Sleep(ms)
+Settle(ms := 25) => Sleep(ms)
+; Wait until fn() is true, at most ms: as long as it takes and no longer.
+WaitFor(fn, ms := 3000) {
+    t := A_TickCount
+    while !(ok := fn()) && A_TickCount - t < ms
+        Sleep(15)
+    return !!ok
+}
+DialogSeen() => WaitFor(() => e2eExpectDialog = "seen")
 
 ; A message box PenBar shows is closed at once: a failure, unless the test
 ; expects one (e2eExpectDialog: part of its text).
@@ -236,15 +245,16 @@ LvSpace(lv, row) {                                   ; Space on a list row ticks
     PostMessage(0x100, 0x20, 0, lv), PostMessage(0x101, 0x20, 0xC0000001, lv)
     Settle(200)
 }
-; Which tab (1..n) shows control c: it is visible on that tab only.
-TabOfControl(tab, c) {
-    found := 0
+; Which tab (1..n) shows each control: hwnd -> tab, or -1 when it is on several.
+TabsOfControls(g, tab) {
+    on := Map()
     loop TabNames(tab).Length {
-        ControlChooseIndex(A_Index, tab), Sleep(30)
-        if DllCall("IsWindowVisible", "ptr", c.Hwnd)
-            found := found ? -1 : A_Index
+        n := A_Index, ControlChooseIndex(n, tab), Settle()
+        for c in g
+            if DllCall("IsWindowVisible", "ptr", c.Hwnd)
+                on[c.Hwnd] := on.Has(c.Hwnd) ? -1 : n
     }
-    return found
+    return on
 }
 ; Every visible control on the current tab lies inside the tab control.
 TabFits(g, tab) {
@@ -384,6 +394,9 @@ TestBarLayouts() {
     }
     SetBarState("full", false)
     bad := ""
+    ; hidden, as in an app that hides the toolbar: the same layout without the
+    ; time Windows takes to draw some 360 toolbars
+    global activeProfile := {exe: "", hide: true, pad: "usual", own: false, buttons: []}
     for m in ["float", "top", "bottom", "left", "right", "floatv"] {
         mode := m = "floatv" ? "float" : m, floatVertical := m = "floatv"
         for labels in [1, 0]
@@ -403,15 +416,6 @@ TestBarLayouts() {
                         vert := IsVertical()
                         if !GripIsLast(vert)
                             bad .= tag ": move is not at the end`n"
-                        if sz = "normal" {
-                            size := barExpSize[1] "x" barExpSize[2]
-                            barCtlFirst := 1, BuildBar()
-                            if (p := BarLayoutProblems()) != ""
-                                bad .= tag " controls first: " p "`n"
-                            if !GripIsFirst(vert) || size != barExpSize[1] "x" barExpSize[2]
-                                bad .= tag ": controls are not at the start`n"
-                            barCtlFirst := 0, BuildBar()
-                        }
                         if !labels && lines = 1 {        ; a thin strip: one button deep
                             if (vert ? barExpSize[1] : barExpSize[2]) != (vert ? ICON_W : BTN_H) + 8
                                 bad .= tag ": not one button deep`n"
@@ -423,8 +427,18 @@ TestBarLayouts() {
                         WinGetPos(, , &w, &h, bar)
                         if Abs(w - Round(barExpSize[1] * A_ScreenDPI / 96)) > 2 || Abs(h - Round(barExpSize[2] * A_ScreenDPI / 96)) > 2
                             bad .= tag ": window " w "x" h " for " barExpSize[1] "x" barExpSize[2] "`n"
+                        if sz = "normal" {
+                            size := barExpSize[1] "x" barExpSize[2]
+                            barCtlFirst := 1, BuildBar()
+                            if (p := BarLayoutProblems()) != ""
+                                bad .= tag " controls first: " p "`n"
+                            if !GripIsFirst(vert) || size != barExpSize[1] "x" barExpSize[2]
+                                bad .= tag ": controls are not at the start`n"
+                            barCtlFirst := 0                   ; (the next round builds it again)
+                        }
                     }
     }
+    activeProfile := 0
     Check("every layout: inside the bar, no overlaps, the right buttons shown", bad, "")
     ; the buttons each layout shows
     mode := "float", floatVertical := 0, barLabels := 1, barLines := 1, btnSize := "normal", ICON_W := 30, ICON_FONT := 12
@@ -582,6 +596,15 @@ TestBarStates() {
     SetMode("float")
     Ok("the move arrow follows the shape", collapseBtn.icon.Text != "")
     SetBarState("tiny", false)
+    ; Settings > Toolbar > Show the whole toolbar when the pad opens
+    SetBarFlag("barFullWithPad", "fullWithPad", false)
+    ShowPad(), Check("unticked: opening the pad leaves the toolbar minimal", barState, "tiny")
+    PostureIs(true), SetBarState("tiny", false), PostureIs(false)
+    Check("unticked: so does attaching the keyboard", barState, "tiny")
+    HidePad(), Check("and closing the pad", barState, "tiny")
+    SetBarFlag("barFullWithPad", "fullWithPad", true)
+    ShowPad(), Check("ticked: opening the pad shows the whole toolbar", barState, "full")
+    HidePad(), Check("ticked: closing it goes back", barState, "tiny")
 }
 
 ; ---- docking -------------------------------------------------------------------------------
@@ -913,7 +936,7 @@ TestPadResize() {
     Check("tapping the corner: the smallest size", t.w "x" t.h, mw[1] "x" mw[2])
     Check("keeping the bottom-right corner", t.r "," t.b, n.r "," n.b)
     ResizeBegin(t.r, t.b)
-    Sleep(800)                                       ; held still
+    WaitFor(() => !resizing)                         ; held still
     h := WinRect(pad)
     Check("holding the corner: the screen's whole width", h.l "," h.r, wa.l "," wa.r)
     Check("and square keys", padSquare, true)
@@ -1157,7 +1180,7 @@ TestHandwriting() {
     loop 25
         circ.Push([cx + Round(rr * Cos(A_Index * 0.27 - 1.6)), cy + Round(rr * Sin(A_Index * 0.27 - 1.6))])
     WriteStroke(circ)
-    Sleep(delayMs + 1500)
+    WaitFor(() => ED.text != "" && !strokes.Length, delayMs + 3000)
     Ok("handwriting is typed after a pause", RegExMatch(ED.text, "^\S.* $"))
     Check("the ink goes once typed", strokes.Length, 0)
     Ok("undo steps for it", hist.Length >= 1)
@@ -1363,7 +1386,7 @@ TestAddApp() {
     Ok("Cancel closes it", !addAppGui)
     ShowAddApp()
     global e2eExpectDialog := "Pick an app"
-    Tap(CtrlByText(addAppGui, "Add")), Settle(1500)
+    Tap(CtrlByText(addAppGui, "Add")), DialogSeen()
     Check("Add with nothing picked asks to pick one", e2eExpectDialog, "seen")
     e2eExpectDialog := ""
     Ok("and keeps the window open", addAppGui)
@@ -1382,8 +1405,8 @@ TestSettingsWindow() {
             tab := c
     Check("seven tabs", TabNames(tab).Length, 7)
     Check("tab names, General first", JoinList(TabNames(tab)), "General,Toolbar,Apps,Pad,Keyboard,Typing,Customise")
-    where := ""
-    for t in [["Start PenBar with Windows", 1], ["Let full-screen apps (videos, games) cover PenBar", 1], ["Check now", 1],
+    where := "", tabOf := TabsOfControls(g, tab)
+    for t in [["Start PenBar with Windows", 1], ["Let full-screen apps (videos, games) cover PenBar", 1], ["Check now", 1], ["Exit PenBar", 1],
               ["Show labels next to the icons", 2], ["Minimize the bar when the keyboard is attached", 2],
               ["Task View", 2], ["Move", 2], ["Minimize", 2], ["Large", 2, "ddl"], ["Add app...", 3], ["Move up", 3],
               ["Combined: handwriting above the keyboard (default)", 4], ["Open the pad when tapping a text field", 4],
@@ -1391,7 +1414,7 @@ TestSettingsWindow() {
               ["Add a space after each word", 6], ["Slow (1.5 s)", 6, "ddl"], ["Windows voice typing (Win+H)", 6, "ddl"],
               ["Blue", 7, "ddl"], ["Orange", 7, "ddl"], ["Silver", 7, "ddl"], ["QWERTY (default)", 5, "ddl"], ["Show the Shift symbol in the corner of a key", 5], ["Thick", 7, "ddl"]] {
         c := t.Length > 2 ? DdlWith(g, t[1]) : CtrlByText(g, t[1])
-        on := TabOfControl(tab, c)
+        on := tabOf.Get(c.Hwnd, 0)
         if on != t[2]
             where .= " [" t[1] ": tab " on "]"
     }
@@ -1404,7 +1427,7 @@ TestSettingsWindow() {
     Ok("no text about export", gone)
     ControlChooseIndex(1, tab), Settle()
     for n in [1, 2, 3, 4, 5, 6, 7] {
-        ControlChooseIndex(n, tab), Settle(100)
+        ControlChooseIndex(n, tab), Settle()
         Ok("tab " n ": everything fits", TabFits(g, tab))
     }
     ControlChooseIndex(1, tab), Settle()
@@ -1463,6 +1486,7 @@ TestSettingsWindow() {
     Check("minimal view back to Dictate", JoinList(tinyItems), "mic")
     Ok("no 'the pen icon, plus' text", !HasText(g, "Minimal view (pad closed): the pen icon, plus:"))
     ; Apps
+    AddCustomApp("Mine", A_AhkPath)
     lv := settingsApps
     Check("one row per app", lv.GetCount(), apps.Length)
     LvSpace(lv, AppIndex("notepad"))
@@ -1578,7 +1602,7 @@ TestCustomise() {
     Check("starting from the current ones", edits[1].Value, "qwertyuiop")
     edits[1].Value := "poiuytrew"
     global e2eExpectDialog := "missing: q"
-    Tap(CtrlByText(lettersGui, "Use it")), Settle(1500)
+    Tap(CtrlByText(lettersGui, "Use it")), DialogSeen()
     Check("a missing letter is pointed out", e2eExpectDialog, "seen")
     e2eExpectDialog := ""
     edits[1].Value := "poiuytrewqé"
@@ -1663,7 +1687,7 @@ TestLook() {
     Slide(SliderAt(g, "Label text size:"), 16)
     Check("bigger labels", IniGet("Bar", "textSize") "|" BarLayoutProblems(), "16|")
     Slide(SliderAt(g, "Label text size:"), 10)
-    WinMove(, , 800, 520, pad), PadLayout()
+    k := A_ScreenDPI / 96, WinMove(, , Round(800 * k), Round(520 * k), pad), PadLayout()
     h := kbH
     Slide(SliderAt(g, "Key height:"), 140)
     Ok("taller keys", kbH > h * 1.3 && writeRect.b > writeRect.t + 50)
@@ -1677,24 +1701,25 @@ TestLook() {
     MouseMove(5, 900, 0), old := IDLE_MS
     Slide(SliderAt(g, "Toolbar when not used:"), 40)
     CloseSettings()
-    IDLE_MS := 200, Sleep(1200)
+    IDLE_MS := 200, WaitFor(() => Trans() = 102)
     Check("not used: the bar fades", Trans(), 102)
     ShowPad()
     Check("the pad opens: solid again", Trans(), "")
-    HidePad(), Sleep(1200)
+    HidePad(), WaitFor(() => Trans() = 102)
     Check("fades again", Trans(), 102)
     BuildBar()
     Ok("rebuilt: solid", Trans() = "")
     SetBarOpacity(100)
     ; tucking into the edge
-    SetMode("right"), SetBarAutoHide(1), Sleep(1200)
     Shown(w) => !!DllCall("IsWindowVisible", "ptr", w.Hwnd)
+    Tucked() => barTab && Shown(barTab) && !Shown(bar)
+    SetMode("right"), SetBarAutoHide(1), WaitFor(Tucked)
     Ok("docked and not used: tucked away", !Shown(bar) && Shown(barTab))
     Check("its tab is at the edge", WinRect(barTab).r, WorkArea().r)
     for c in barTab
         Tap(c)
     Ok("a tap on the tab brings it back", Shown(bar) && !Shown(barTab))
-    Sleep(1200)
+    WaitFor(Tucked)
     MouseMove(WinRect(barTab).l + 4, WinRect(barTab).t + 20, 0)
     loop 40                                          ; (with this short wait it soon tucks away again)
         if seen := Shown(bar)
@@ -1702,7 +1727,7 @@ TestLook() {
         else
             Sleep(25)
     Ok("so does the pointer over it", seen)
-    MouseMove(5, 900, 0), Sleep(1200)
+    MouseMove(5, 900, 0), WaitFor(Tucked)
     ShowPad()
     Ok("and opening the pad", Shown(bar))
     HidePad(), SetMode("float"), Sleep(1200)
@@ -1868,7 +1893,7 @@ TestCustomKeys() {
     Choose(f.ddls[1], 2)
     Ok("a shortcut has its own fields", f.combo.Visible && !f.edits[1].Visible)
     global e2eExpectDialog := "Pick a key"
-    Tap(CtrlByText(actionGui, "Save")), Settle(1500)
+    Tap(CtrlByText(actionGui, "Save")), DialogSeen()
     Check("a shortcut needs a key", e2eExpectDialog, "seen")
     e2eExpectDialog := ""
     f.boxes[1].Value := 1, f.combo.Text := "s"
@@ -1890,6 +1915,13 @@ TestCustomKeys() {
     Ok("Tab and Enter can't be changed", !CtrlByText(keysGui, "Tab").Enabled && !CtrlByText(keysGui, "Enter").Enabled)
     Tap(CtrlByText(keysGui, "Done"))
     KbResetState(), HidePad()
+    ; a window destroyed inside its own handler crashes PenBar: see AfterEvent
+    bad := ""
+    for f in ["PenBar.ahk", "ui\Actions.ahk", "ui\Profiles.ahk"]
+        loop read PENBAR_DIR "\" f
+            if A_LoopReadLine ~= "OnEvent\(.*Close(Settings|AddApp|Arrange|LetterRows|MyKeys|ActionForm|Profiles|ProfileForm)\("
+                bad .= f ":" A_Index " "
+    Check("no window closes itself inside its own handler", bad, "")
     ; buttons
     Tap(CtrlByText(settingsGui, "Add button..."))
     f := FormFields(actionGui)
@@ -1987,13 +2019,15 @@ TestOnTop() {
     global fsYield, onTopYielded
     keepYield := fsYield, fsYield := false, onTopYielded := false   ; whatever is in front now (even a lock screen)
     SetBarState("full", false)
+    SetTimer(CheckOnTop, 0), SetTimer(RaiseOnTop, 0), SetTimer(RaiseOnTopLate, 0)      ; not before the test asks
     DllCall("SetWindowPos", "ptr", bar.Hwnd, "ptr", -2, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x213)
     Ok("(test) the bar lost its on-top", !IsTopmost(bar))
     CheckOnTop()
     Ok("it is put back on top", IsTopmost(bar))
+    SetTimer(CheckOnTop, 1000)
     DllCall("SetWindowPos", "ptr", bar.Hwnd, "ptr", -2, "int", 0, "int", 0, "int", 0, "int", 0, "uint", 0x213)
     OnTopEvent(0, 3, 0, 0, 0, 0, 0)                  ; another window came to the front
-    Sleep(900)
+    WaitFor(() => IsTopmost(bar))
     Ok("after another window comes to the front, back on top", IsTopmost(bar))
     fsYield := keepYield
     ; a full-screen window from another program
