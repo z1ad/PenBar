@@ -49,7 +49,7 @@ KbLayers(layout) => Map(
             "∞","≠","≤", ["send", "{Up}", 1, "↑"], "≥", KB_BACK],
         [["caps", "", 1.75, "Caps"], ["send", "{End}", 1, "End"], ["send", "{PrintScreen}", 1, "PrtSc"], ["send", "{PgDn}", 2, "PgDn"],
             "≈","π","√", ["send", "{Left}", 1, "←"], ["send", "{Down}", 1, "↓"], ["send", "{Right}", 1, "→"], KB_ENTER],
-        [["page", "", 2.25, "2/2"], "“","”","‘","’","†","‡","¶","µ","¬","¦", KB_EMOJI],
+        [["page", "", 1, "2/2"], ["shift", "", 1.25, "Shift"], "“","”","‘","’","†","‡","¶","µ","¬","¦", KB_EMOJI],
         KB_MODROW("abc", "abc")])
 
 ; Small hint in the corner of a key: its Shift symbol, as on a US keyboard.

@@ -818,6 +818,19 @@ TestKeyboardKeys() {
     Ok("Fn + 1 is F1", Sent("F1"))
     KbTap("fn"), KbTap("+")
     Ok("Fn + the last key is F12", Sent("F12"))
+    KbTap("shift"), KbTap("enter")
+    Ok("Shift + Enter", Sent("+enter") && ED.text = "two ")
+    Ok("then Shift turns off", !kbShift)
+    KbTap("shift"), KbTap("tab")
+    Ok("Shift + Tab", Sent("+tab"))
+    KbTap("ctrl"), KbTap("shift"), KbTap("{Esc}")
+    Ok("Ctrl + Shift + Esc", Sent("^+Esc"))
+    KbTap("ctrl"), KbTap("shift"), KbTap("c")
+    Ok("Ctrl + Shift + C", Sent("^C"))
+    KbTap("c")
+    Check("and the next letter is a small one", ED.text, "two c")
+    KbTap("fn"), KbTap("shift"), KbTap("3")
+    Ok("Shift + F3", Sent("+F3"))
     KbTap("emoji")
     Ok("emoji key opens the emoji panel", Sent("#."))
     EdReset(), KbTap("``")
@@ -836,6 +849,13 @@ TestKeyboardKeys() {
     }
     KbTap("ctrl"), KbTap("{Home}")
     Ok("Ctrl + Home", Sent("^Home"))
+    KbTap("shift"), KbTap("{Left}"), KbTap("{Left}")
+    n := 0
+    for ev in ED.events
+        n += ev = "+Left"
+    Check("Shift + arrows select, and Shift stays on for more", n "|" kbShift, "2|1")
+    KbTap("shift"), KbTap("{Right}")
+    Ok("until it is tapped again", Sent("Right") && !kbShift)
     KbTap("page")
     Check("2/2: back to symbols", kbLayer, "sym")
     KbTap("layer")

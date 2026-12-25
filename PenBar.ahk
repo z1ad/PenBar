@@ -1948,7 +1948,7 @@ LayoutKeys() {
 
 KbKeyOn(key) {
     switch key.k {
-        case "shift": return kbLayer = "abc" && kbShift
+        case "shift": return kbShift
         case "caps":  return kbCaps
         case "ctrl", "alt", "win", "fn": return kbMods[key.k]
         case "dictate": return DictationOn()
@@ -2360,11 +2360,22 @@ KbBackspace() {
 KbModsActive() => kbMods["ctrl"] || kbMods["alt"] || kbMods["win"]
 
 ; Ctrl / Alt / Win are sticky: tap one, then the next key is sent with it.
-SendWithMods(keyStr) {
-    pre := KbModPrefix(kbMods)
+; shift: Shift goes with it too (not for a character, which is already the
+; shifted one).
+SendWithMods(keyStr, shift := false) {
+    pre := KbModPrefix(kbMods) (shift ? "+" : "")
     EnsureTarget(), ForgetHist()
     Out(pre keyStr)
     kbMods["ctrl"] := false, kbMods["alt"] := false, kbMods["win"] := false
+    KbShiftUsed()
+}
+
+; Shift was for one key. On the F keys and arrows screen it stays on until it
+; is tapped again, so Shift + arrows can select more than one character.
+KbShiftUsed() {
+    global kbShift
+    if kbShift = 1 && kbLayer != "sym2"
+        kbShift := 0
 }
 
 KbTypeChar(c) {
@@ -2373,41 +2384,34 @@ KbTypeChar(c) {
         return SendWithMods("{" c "}")
     TypeChar(c)
     kbWord := KbWordAfter(kbWord, c)
-    if kbShift = 1
-        kbShift := 0
+    KbShiftUsed()
     ShowCompletions()
 }
 
 KbPress(key) {
     global kbShift, kbLastShift, kbLayer, kbWord, kbCaps
-    mods := KbModsActive()
+    mods := KbModsActive(), shifted := kbShift > 0
     switch key.k {
         case "char":
             if KbFnKey(key) {                         ; Fn + number row: F1..F12
                 kbMods["fn"] := false
-                SendWithMods("{F" KB_FN_KEYS[key.v] "}")
+                SendWithMods("{F" KB_FN_KEYS[key.v] "}", shifted)
                 kbWord := ""
                 HideAlts()
                 return
             }
             KbTypeChar(KbKeyChar(key, KbSt()))
         case "send":                                  ; F keys, arrows, Home / End...
-            if mods {
-                SendWithMods(key.v)
-            } else {
-                EnsureTarget(), ForgetHist()
-                Out(key.v)
-            }
-            kbWord := ""
+            SendWithMods(key.v, shifted)
             HideAlts()
         case "shift":
             ; tap = next letter flips case, double-tap = Caps Lock on
-            r := KbShiftTap(kbShift, kbCaps, kbLastShift, A_TickCount)
+            r := kbLayer = "abc" ? KbShiftTap(kbShift, kbCaps, kbLastShift, A_TickCount) : [!kbShift, kbCaps]
             kbShift := r[1], kbCaps := r[2], kbLastShift := A_TickCount
         case "caps":
             kbCaps := !kbCaps, kbShift := 0
         case "page":
-            kbLayer := (kbLayer = "sym") ? "sym2" : "sym"
+            kbLayer := (kbLayer = "sym") ? "sym2" : "sym", kbShift := 0
         case "dictate":
             DictateButton()
         case "undo":
@@ -2416,8 +2420,8 @@ KbPress(key) {
         case "redo":
             SmartRedo()
         case "space", "enter", "tab":
-            if mods {
-                SendWithMods("{" key.k "}")
+            if mods || (shifted && key.k != "space") {   ; Shift+Enter: a new line in a chat; Shift+Tab: back
+                SendWithMods("{" key.k "}", shifted)
             } else if key.k = "space" {
                 SpaceKey()
             } else if key.k = "enter" {
