@@ -34,11 +34,11 @@
 ;@Ahk2Exe-SetName PenBar
 ;@Ahk2Exe-SetProductName PenBar
 ;@Ahk2Exe-SetDescription PenBar - pen toolbar with handwriting pad and keyboard
-;@Ahk2Exe-SetVersion 1.2.0
+;@Ahk2Exe-SetVersion 1.3.0
 ;@Ahk2Exe-SetCopyright Copyright (c) 2026 z1ad - MIT License
 ;@Ahk2Exe-SetMainIcon PenBar.ico
 
-PENBAR_VERSION := "1.2.0"
+PENBAR_VERSION := "1.3.0"
 PENBAR_URL     := "https://github.com/z1ad/PenBar"
 ; The folder PenBar.ahk is in (tests run it from another script).
 PENBAR_DIR     := A_IsCompiled ? A_ScriptDir : RegExReplace(A_LineFile, "\\[^\\]*$")

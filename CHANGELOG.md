@@ -2,6 +2,68 @@
 
 Each release on GitHub uses its section below as the release notes.
 
+## 1.3.0
+
+PenBar 1.3.0 lets you arrange almost everything: the toolbar, the pad, the
+keyboard and what its keys do. It also speaks 15 more languages.
+
+### New: the toolbar
+
+- **Buttons of your own** (Settings → Apps → Add button): type a saved text,
+  press a shortcut or open a website.
+- **Any order** (Settings → Toolbar → Change the order): move every button and
+  gap, and put Settings, Dock and Move at the start or the end.
+- **Keep the whole toolbar open** when the pad is closed, or keep it minimal
+  when the pad opens.
+- **Your own colours** for the theme and the ink, **sliders** for the size of
+  the buttons and labels, and an **Extra large** size.
+- **Fade** the toolbar while it isn't used, or **tuck it into the edge** it is
+  docked to (Settings → Customise).
+- **Settings for one app** (Settings → Apps): its own buttons, no toolbar, or a
+  pad that always or never opens there.
+
+### New: the pad and keyboard
+
+- **Change what keys do** (Settings → Keyboard), on every keyboard screen: another
+  symbol, a text such as a web address, a shortcut or a website.
+- **More layouts**: German, Spanish, Swedish / Finnish, Danish, Norwegian,
+  Turkish, alphabetical, or **your own letters**.
+- **Split** the keyboard for two thumbs, or move it to one side for one hand.
+  The number row can be hidden, and keys and their text can be bigger.
+- **Arrange the pad** (Settings → Pad): keyboard above or below the
+  handwriting, which side the buttons are on, Dictate / Undo / Redo on the
+  pad, and where it opens.
+- **16 languages** for suggestions, swiping, handwriting and offline dictation
+  (Settings → Typing). It follows Windows' language unless you pick one.
+  Handwriting and dictation need that language installed in Windows.
+- **Learn the words you use often** (off by default; kept on your PC only).
+- **Capitals at the start of a sentence**, and **Space twice for a full stop**.
+  Both can be turned off.
+- **Pen-only writing**, so fingers leave no ink.
+- **Open the pad with a shortcut** or the top button of a Bluetooth pen
+  (Settings → General).
+- Missing accents, such as ą, ě, ő, ř, ş, ț and ů, when you hold a key.
+
+### Changed
+
+- **Shift + Backspace no longer clears the whole text box**, because one slip
+  could empty a document. Turn it back on in Settings → Typing.
+- Suggestions and swiping are now in Windows' language if PenBar has it.
+  Choose English in Settings → Typing to go back.
+
+### Fixed
+
+- Suggestions, Clear and Undo could delete text in the wrong place after you
+  tapped somewhere else.
+- Shift now works with Enter, Tab, the arrows and the F keys, and no longer
+  stays on after a shortcut such as Ctrl+Shift+C.
+- The toolbar and pad go back to their edges when the screen turns or changes
+  size, and the toolbar can stay on a second monitor.
+- The toolbar opens in tablet mode, as it was meant to.
+- No more space before a full stop or comma after a swiped word.
+- Offline dictation says why it can't listen, instead of staying lit.
+- PenBar does less in the background, which is easier on the battery.
+
 ## 1.2.0
 
 PenBar 1.2.0 puts your apps on the toolbar and adds colour themes, and the
