@@ -325,6 +325,7 @@ E2ERun() {
     Section("docking", TestDocking)
     Section("screens", TestScreens)
     Section("bar buttons", TestBarButtons)
+    Section("dragging by any button", TestDragging)
     Section("pad", TestPad)
     Section("pad layout", TestPadLayout)
     Section("pad resizing", TestPadResize)
@@ -761,6 +762,97 @@ addBtnOf() {                                         ; the + button (last of the
         if c.Text = Chr(IC["add"])
             return {icon: c}
     throw Error("no + button")
+}
+
+; ---- moving the bar and the pad by their buttons ---------------------------------------------------
+; Real mouse input: press at (x, y), move by (dx, dy), hold, let go. Every step runs
+; from a timer, because Windows' own move loop holds up the test while the button is down.
+MouseDrag(x, y, dx, dy, hold := 0) {
+    steps := [() => MouseMove(x, y, 0), () => Click("Down")]
+    if dx || dy
+        loop 4
+            steps.Push(MoveTo(x + dx * A_Index // 4, y + dy * A_Index // 4))
+    loop hold // 40
+        steps.Push(() => 0)
+    steps.Push(() => Click("Up"))
+    SetTimer(Step, 40)
+    WaitFor(() => !steps.Length, 8000)
+    Settle(150)
+    MoveTo(mx, my) => () => MouseMove(mx, my, 0)
+    Step() {
+        CoordMode("Mouse", "Screen")
+        if steps.Length
+            steps.RemoveAt(1)()
+        if !steps.Length
+            SetTimer(Step, 0)
+    }
+}
+CtlCentre(c) {
+    WinGetPos(&x, &y, &w, &h, c)
+    return [x + w // 2, y + h // 2]
+}
+MovedBy(g, r) => (WinRect(g).l - r.l) "," (WinRect(g).t - r.t)
+TestDragging() {
+    global lastInkTick, padDrag, penId
+    HidePad(false), SetMode("float"), SetBarState("full", false)
+    wa := WorkArea()
+    Place() => (WinMove(wa.l + 60, wa.t + 200, , , bar), Settle(), EdReset(), WinRect(bar))
+    ; the bar: an ordinary button, a label or icon, the gap at its corner, the minimal view
+    r := Place(), p := CtlCentre(BarItem("copy").icon)
+    MouseDrag(p[1], p[2], 0, 0)
+    Check("a tap still presses the button, once", ED.events.Length " " (Sent("^c") ? "^c" : "") " " MovedBy(bar, r), "1 ^c 0,0")
+    r := Place()
+    MouseDrag(p[1], p[2], 4, 3)
+    Check("so does a slightly shaky tap", ED.events.Length " " MovedBy(bar, r), "1 0,0")
+    r := Place()
+    MouseDrag(p[1], p[2], 40, 60)
+    Check("dragged by Copy: the bar moves, nothing is copied", ED.events.Length " " MovedBy(bar, r), "0 40,60")
+    r := Place()
+    MouseDrag(r.l + 1, r.t + 1, 40, 60)
+    Check("dragged by the space around the buttons", MovedBy(bar, r), "40,60")
+    SetBarState("tiny", false)
+    r := Place(), p := CtlCentre(tinyMinis[1].icon)
+    MouseDrag(p[1], p[2], 40, 60)
+    Check("minimal view, dragged by Dictate", ED.events.Length " " MovedBy(bar, r), "0 40,60")
+    r := Place(), p := CtlCentre(tinyBtn.icon)
+    MouseDrag(p[1], p[2], 40, 60)
+    Check("and by the pen", padVisible " " MovedBy(bar, r), "0 40,60")
+    p := CtlCentre(tinyBtn.icon)
+    MouseDrag(p[1], p[2], 0, 0)
+    Ok("a tap on the pen opens the pad", padVisible)
+    ; the pad, with the mouse
+    SetPadMode("both")
+    PlacePad() => (WinMove(wa.l + 100, wa.t + 120, 700, 460, pad), PadLayout(), Settle(), EdReset(), WinRect(pad))
+    r := PlacePad(), p := CtlCentre(enterBtn.icon)
+    MouseDrag(p[1], p[2], 0, 0)
+    Check("a tap on the pad's Enter", ED.text " " MovedBy(pad, r), "`n 0,0")
+    r := PlacePad()
+    MouseDrag(p[1], p[2], 40, -60)
+    Check("the pad, dragged by Enter", ED.text " " MovedBy(pad, r), " 40,-60")
+    ; holding Backspace on the keyboard repeats, wherever the pointer drifts on the key
+    r := PlacePad(), KbResetState(), ED.text := "abcdefghijklmnopqrstuvwxyz"
+    k := KbFind("back"), DllCall("ClientToScreen", "ptr", pad.Hwnd, "ptr", pt := Buffer(8, 0))
+    MouseDrag(NumGet(pt, 0, "int") + kbOrigin[1] + (k.l + k.r) // 2 - 4, NumGet(pt, 4, "int") + kbOrigin[2] + (k.t + k.b) // 2, 8, 0, 1000)
+    Ok("holding Backspace deletes several letters", StrLen(ED.text) < 24)
+    Check("and leaves the pad where it is", MovedBy(pad, r), "0,0")
+    ; the pad, with the pen or a finger (pointer messages: 0x246 down, 0x245 move, 0x247 up)
+    lp(x, y) => (y << 16) | (x & 0xFFFF)
+    h := enterBtn.icon.Hwnd, lastInkTick := 0, penId := 0
+    r := PlacePad(), p := CtlCentre(enterBtn.icon)
+    ButtonPointer(77, 0x246, h, p[1], p[2])
+    OnPointer(77, lp(p[1] + 3, p[2]), 0x245, h), OnPointer(77, lp(p[1] + 3, p[2]), 0x247, h), Settle(60)
+    Check("a finger tap on Enter", ED.text " " MovedBy(pad, r), "`n 0,0")
+    r := PlacePad()
+    ButtonPointer(77, 0x246, h, p[1], p[2])
+    OnPointer(77, lp(p[1] + 30, p[2] - 30), 0x245, h), OnPointer(77, lp(p[1] + 40, p[2] - 60), 0x245, h)
+    OnPointer(77, lp(p[1] + 40, p[2] - 60), 0x247, h), Settle(60)
+    Check("a finger drags the pad by Enter", ED.text " " MovedBy(pad, r) " " IsObject(padDrag), " 40,-60 0")
+    r := PlacePad(), lastInkTick := A_TickCount
+    ButtonPointer(77, 0x246, h, p[1], p[2])
+    OnPointer(77, lp(p[1] + 30, p[2] - 30), 0x245, h), OnPointer(77, lp(p[1] + 40, p[2] - 60), 0x245, h), Settle(60)
+    Check("a hand resting there while you write doesn't", ED.text " " MovedBy(pad, r), " 0,0")
+    lastInkTick := 0
+    HidePad(), EdReset(), SetBarState("tiny", false)
 }
 
 ; ---- the pad ----------------------------------------------------------------------------------

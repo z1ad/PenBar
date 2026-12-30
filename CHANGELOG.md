@@ -2,6 +2,14 @@
 
 Each release on GitHub uses its section below as the release notes.
 
+## Unreleased
+
+### New
+
+- **Drag the toolbar or the pad by any button**, not only the move handle. A tap
+  still presses the button, now when you let go. Holding Backspace on the
+  keyboard still repeats, and sliding over the keys still types a word.
+
 ## 1.3.1
 
 **Updating from 1.2.0 or 1.3.0:** those versions ignore the first Exit, so choose

@@ -27,7 +27,7 @@ BarInUse() {
     static lx := "", ly := ""
     CoordMode("Mouse", "Screen"), MouseGetPos(&mx, &my, &win)
     moved := mx != lx || my != ly, lx := mx, ly := my
-    return padVisible || settingsGui || addAppGui || arrangeGui || tinyDrag || DictationOn()
+    return padVisible || settingsGui || addAppGui || arrangeGui || dragPress || DictationOn()
         || (moved && (win = bar.Hwnd || (barTab && win = barTab.Hwnd)))
 }
 

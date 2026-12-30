@@ -86,7 +86,8 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 
 ### 📐 Fits your screen
 - **Dock** to the left, right, top or bottom edge, or let it float. Drag it
-  away from an edge to float it, or back to an edge to dock it again.
+  by any button: away from an edge to float it, or back to an edge to dock it
+  again.
 - **Horizontal or vertical**, **labels on or off**, and **minimize** to a
   compact strip. The arrow points the way it opens.
 - **Settings** (the gear on the bar): labels, five button sizes,
