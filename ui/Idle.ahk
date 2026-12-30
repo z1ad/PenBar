@@ -10,7 +10,7 @@ StartIdle() {
 }
 
 IdleCheck() {
-    if BarInUse()
+    if snip || BarInUse()
         return BarAwake()
     if A_TickCount - barIdleTick < IDLE_MS || BarOff()
         return

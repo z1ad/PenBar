@@ -44,6 +44,7 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
   delay.
 - **Word suggestions** as you type. Tap one to finish the word.
 - **Hold a key** for accents and extra symbols (é, ñ, ü, €, …).
+- **Slide along Space** to move the text cursor, or to select with Shift on.
 - A number row on the main page, a **symbols page** laid out like a real
   keyboard, and a second page with **F1–F12, arrows, Home/End, PgUp/PgDn,
   Esc and Del**.
@@ -79,6 +80,8 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
 - **Undo · Redo · Copy · Paste**
 - **Backspace · Tab · Enter**
 - **Last App** (Alt+Tab) · **Task View** · **Screenshot**
+- **Screenshot**: draw a box with the pen, and that piece of the screen is
+  copied, ready to paste. (Settings → Customise can bring back Print Screen.)
 - Your **app buttons**, and an optional **Minimize** button
 - **Buttons of your own** that type a text, press a shortcut or open a website
 - Every button can be hidden, moved, or added to the minimal view
