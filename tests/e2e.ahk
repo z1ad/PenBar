@@ -794,6 +794,7 @@ CtlCentre(c) {
 MovedBy(g, r) => (WinRect(g).l - r.l) "," (WinRect(g).t - r.t)
 TestDragging() {
     global lastInkTick, padDrag, penId
+    CheckPosture()                                   ; the real posture now, not from its timer halfway through a drag
     HidePad(false), SetMode("float"), SetBarState("full", false)
     wa := WorkArea()
     Place() => (WinMove(wa.l + 60, wa.t + 200, , , bar), Settle(), EdReset(), WinRect(bar))
