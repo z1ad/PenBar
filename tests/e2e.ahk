@@ -1226,8 +1226,8 @@ TestScreenshot() {
     keep := ClipboardAll()
     SetMode("float"), SetBarState("full", false)
     wa := WorkArea(), X := wa.l + 100, Y := wa.t + 150
-    g := Gui("+AlwaysOnTop -Caption +ToolWindow -DPIScale +E0x08000000", "PenBar test picture")
-    g.BackColor := "2060C0", g.Show("NA x" X " y" Y " w400 h300")
+    g := Gui("+AlwaysOnTop -Caption -DPIScale", "PenBar test picture")
+    g.BackColor := "2060C0", g.Show("x" X " y" Y " w400 h300"), WinWaitActive(g, , 2)
     WinMove(X + 20, Y + 20, , , bar), RaiseOnTop(), Settle(150)      ; the toolbar covers part of it
     lp(px, py) => ((py - snip.y) << 16) | ((px - snip.x) & 0xFFFF)
     Send_(msg, px, py) => SnipMouse(0, lp(px, py), msg, snip.hwnd)
@@ -1238,10 +1238,9 @@ TestScreenshot() {
         return WaitFor(() => snip && snip.hwnd && DllCall("IsWindowVisible", "ptr", snip.hwnd) && Sleep(60) = "")
     }
     CoordMode("Pixel", "Screen")
-    front := WinExist("A")
     Ok("the button dims the screen", Open())
     Ok("the toolbar is out of the way", !Shown(bar))
-    Check("the app keeps the focus", WinExist("A"), front)
+    Check("the app keeps the focus", WinGetTitle("A"), "PenBar test picture")
     Ok("dimmed", PixelGetColor(X + 200, Y + 150) != 0x2060C0)
     Send_(0x201, X + 210, Y + 110), Send_(0x200, X + 100, Y + 60), Send_(0x200, X + 10, Y + 10), Settle(60)
     Check("clear inside the box", PixelGetColor(X + 100, Y + 60), "0x2060C0")
@@ -1252,6 +1251,7 @@ TestScreenshot() {
     Ok("a picture is on the clipboard", pic)
     Check("the box, without the toolbar over it", pic ? pic[1] "x" pic[2] " " pic[3] " " pic[4] : "", "200x100 24 2060C0 2060C0 2060C0 2060C0")
     Ok("the toolbar is back", Shown(bar) && IsTopmost(bar))
+    Check("and the app still has the focus", WinGetTitle("A"), "PenBar test picture")
     ; a tap cancels, a line starts over, and the pad comes back too
     ShowPad("both"), Settle(60)
     Open(), Ok("the pad is out of the way", !Shown(pad))
