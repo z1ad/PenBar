@@ -20,6 +20,7 @@
 #Include ..\lib\Layout.ahk
 #Include ..\lib\Actions.ahk
 #Include ..\lib\Profiles.ahk
+#Include ..\lib\Snip.ahk
 
 passed := 0, failed := 0, out := ""
 ; a script error must fail the run, not hang it on an error dialog
@@ -740,6 +741,16 @@ Check("sliding sideways", KbSlideStarts([300, 50], [255, 60], 80), true)
 Check("sliding up is no cursor move", KbSlideStarts([300, 50], [345, 0], 80), false)
 Check("less than a step: stay", KbSlideSteps(300, 323, 24) KbSlideSteps(300, 277, 24), "00")
 Check("a quick slide moves several", KbSlideSteps(300, 375, 24) "," KbSlideSteps(300, 225, 24), "3,-3")
+
+; ---- the screenshot's box --------------------------------------------------------
+BoxStr(b) => b.l "," b.t "," b.w "," b.h
+Check("a box, drawn down and right", BoxStr(SnipBox(10, 20, 110, 80, 800, 600)), "10,20,100,60")
+Check("drawn up and left: the same", BoxStr(SnipBox(110, 80, 10, 20, 800, 600)), "10,20,100,60")
+Check("kept inside the screen", BoxStr(SnipBox(700, 500, 900, -50, 800, 600)), "700,0,100,500")
+Check("a tap cancels", SnipResult({w: 5, h: 8}, 1), "tap")
+Check("a shaky tap on a sharp screen too", SnipResult({w: 20, h: 8}, 2), "tap")
+Check("a line is no picture", SnipResult({w: 200, h: 3}, 1), "thin")
+Check("a small box is", SnipResult({w: 20, h: 14}, 1), "box")
 
 summary := passed " passed, " failed " failed"
 try FileAppend(out summary "`n", "*")

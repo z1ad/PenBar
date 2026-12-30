@@ -6,6 +6,9 @@ Each release on GitHub uses its section below as the release notes.
 
 ### New
 
+- **Crop a screenshot with the pen**: tap Screenshot, draw a box, and that piece
+  of the screen is copied, ready to paste. PenBar's own windows aren't in the
+  picture. For Windows' screenshot instead, see Settings → Customise.
 - **Slide along Space to move the text cursor**, one character at a time. With
   Shift on, it selects. Turn it off in Settings → Keyboard.
 

@@ -30,6 +30,7 @@
 #Include lib\Layout.ahk
 #Include lib\Actions.ahk
 #Include lib\Profiles.ahk
+#Include lib\Snip.ahk
 
 ;@Ahk2Exe-SetName PenBar
 ;@Ahk2Exe-SetProductName PenBar
@@ -119,6 +120,10 @@ barStayFull := IniInt("Bar", "stayFull", 0)            ; the whole toolbar, not 
 barFullWithPad := IniInt("Bar", "fullWithPad", 1)      ; opening the pad shows the whole toolbar
 barOpacity := ClampInt(IniInt("Bar", "idleOpacity", 100), 20, 100)   ; how solid the bar is while it isn't used, percent
 barAutoHide := IniInt("Bar", "autoHide", 0)            ; a docked bar tucks itself into its edge
+snipMode   := IniRead(iniFile, "Bar", "screenshotButton", "crop")   ; the Screenshot button (ui\Snip.ahk)
+if !IsListed(SNIP_MODES, snipMode)
+    snipMode := "crop"
+snip := 0                                              ; the box being drawn over the screen
 barMinBtn  := IniInt("Bar", "minimizeButton", 0)        ; a minimize button at the end of the toolbar
 tinyItems  := StrSplit(IniRead(iniFile, "Bar", "minimalButtons", "mic"), ",", " ") ; shown next to the one icon
 padStyle   := IniRead(iniFile, "Pad", "style", "combined")   ; "combined" (one pad) or "separate" (switch)
@@ -171,12 +176,12 @@ if !LanguageLocale(langChoice)
     langChoice := "auto"
 learnWords := IniInt("Keyboard", "learnWords", 0)      ; suggest words the user types often
 autoCaps   := IniInt("Keyboard", "autoCapitals", 1)    ; a capital at the start of a sentence
+spaceSlide := IniInt("Keyboard", "spaceSlide", 1)     ; slide along Space to move the text cursor
 spaceTwice := IniInt("Keyboard", "doubleSpace", 1)    ; Space twice: ". "
 HOLD_DELAYS := Map(300, "Short (0.3 s)", 500, "Medium (0.5 s)", 800, "Long (0.8 s)")
 if !HOLD_DELAYS.Has(kbHoldMs)
     kbHoldMs := 300
 INK_COLORS := [["white", "Default", 0xFFFFFF], ["yellow", "Yellow", 0x60E0FF], ["blue", "Light blue", 0xFFC87F],
-spaceSlide := IniInt("Keyboard", "spaceSlide", 1)     ; slide along Space to move the text cursor
                ["green", "Green", 0x7CE07C], ["pink", "Pink", 0xC88FFF],
                ["custom", "My own", ThemeBGR(ColorOr(IniRead(iniFile, "Pad", "inkCustom", ""), "E07A1F"))]]   ; colours are BGR
 INK_WIDTHS := [["thin", "Thin", 2], ["medium", "Medium", 3], ["thick", "Thick", 5]]
@@ -210,7 +215,7 @@ BAR_ITEMS := [  ; an icon starting with @ is drawn by PenBar (no font has it)
     ["enter",      "Enter",      "Enter",  "Enter",                              0],
     ["switch",     "Last App",   "Last",   "Switch to the last app (Alt+Tab)",   1],
     ["tasks",      "Task View",  "Tasks",  "Task View (all windows)",            0],
-    ["screenshot", "Screenshot", "Snip",   "Screenshot (Print Screen)",          0]]
+    ["screenshot", "Screenshot", "Snip",   "Screenshot (draw a box, then paste)", 0]]
 
 
 ; ---- state ------------------------------------------------------------------
@@ -578,7 +583,7 @@ BuildBarNow() {
     gap := 3, grp := 10, m := 4, step := ICON_W + gap      ; (AutoHotkey names ignore case: no g / G pair)
     handlers := [WriteButton, DictateButton, SmartUndo, SmartRedo,
         KeysFn("^c"), KeysFn("^v"), BackspaceKey, KeysFn("{Tab}"), EnterKey,
-        KeysFn("!{Tab}"), KeysFn("#{Tab}"), KeysFn("{PrintScreen}")]
+        KeysFn("!{Tab}"), KeysFn("#{Tab}"), ScreenshotButton]
 
     ; +E0x08000000 = WS_EX_NOACTIVATE: tapping the bar does not steal focus.
     ; Not WS_EX_COMPOSITED (E0x02000000): with another window over the bar, Windows can
@@ -2410,16 +2415,16 @@ KbOnMove(p) {
         DrawTrail(prev, lp)
         return
     }
-    if Dist(kbPath[1], lp) > KeyUnit() * 0.25
-        SetTimer(KbLongPress, 0)                      ; moving: not a hold
-    ; Starting on a letter and sliding about a key's width: swipe typing.
-    if kbLayer = "abc" && kbDown && kbDown.k = "char" && kbDown.v ~= "^[a-z]$" && PathLength(kbPath) > KeyUnit() * 0.6 {
-        kbSwiping := true, kbDown := 0
     if kbSlide
         return KbSlideTo(lp[1])
     if spaceSlide && kbDown && kbDown.k = "space" && !KbModsActive() && KbKeyAt(kbKeys, kbPath[1]) = kbDown
         && KbSlideStarts(kbPath[1], lp, KeyUnit())
         return KbSlideBegin(lp[1])
+    if Dist(kbPath[1], lp) > KeyUnit() * 0.25
+        SetTimer(KbLongPress, 0)                      ; moving: not a hold
+    ; Starting on a letter and sliding about a key's width: swipe typing.
+    if kbLayer = "abc" && kbDown && kbDown.k = "char" && kbDown.v ~= "^[a-z]$" && PathLength(kbPath) > KeyUnit() * 0.6 {
+        kbSwiping := true, kbDown := 0
         SetTimer(KbRepeat, 0)
         RenderKeyboard()
         loop kbPath.Length - 1
@@ -2437,17 +2442,17 @@ KbOnMove(p) {
 KbOnUp() {
     global kbDown, kbSwiping, kbSlide, kbPopup
     SetTimer(KbRepeat, 0), SetTimer(KbLongPress, 0)
-    if kbPopup {
-        c := kbPopup.sel ? kbPopup.keys[kbPopup.sel].ch : ""
-        kbPopup := 0, kbDown := 0
-        if c != ""
-            KbTypeChar(c)
     if kbSlide {                                      ; the cursor is where it should be: no space
         kbSlide := 0, kbDown := 0
         KbShiftUsed()
         RenderKeyboard()
         return
     }
+    if kbPopup {
+        c := kbPopup.sel ? kbPopup.keys[kbPopup.sel].ch : ""
+        kbPopup := 0, kbDown := 0
+        if c != ""
+            KbTypeChar(c)
         RenderKeyboard()
         return
     }
@@ -2467,11 +2472,6 @@ KbOnUp() {
         KbShowPressed()         ; otherwise just un-press the key
 }
 
-; Held a key: show its alternatives above it; slide to one and lift to type it.
-KbLongPress() {
-    global kbPopup
-    if !kbDown || kbSwiping || kbDown.k != "char" || !KbHasAlts(kbDown)
-        return
 ; Slide along Space: the text cursor follows, a character at a time (selecting
 ; with Shift on), until the finger lifts, wherever it goes. Like the arrows, it
 ; ends the word being typed. Starts where it stops being a tap.
@@ -2488,6 +2488,11 @@ KbSlideTo(x) {
     }
 }
 
+; Held a key: show its alternatives above it; slide to one and lift to type it.
+KbLongPress() {
+    global kbPopup
+    if !kbDown || kbSwiping || kbDown.k != "char" || !KbHasAlts(kbDown)
+        return
     ; the plain letter comes first, right above your finger, so a hold that
     ; changes nothing still types the normal letter
     chars := KbAltChars(kbDown.v, KbUpper(), kbDown.HasProp("digit") ? kbDown.digit : "", kbLayoutName = "turkish")
@@ -3578,12 +3583,12 @@ ShowSettings() {
     AddChoice(g, "x+8 yp-4 w240", KB_SHAPES, kbShape, SetKbShape)
     g.AddCheckbox("xs y+14 Checked" kbNumberRow, "Show the number row (without it, hold a top letter for its digit)").OnEvent("Click", (c, *) => SetNumberRow(c.Value))
     g.AddCheckbox("xs y+8 Checked" kbHints, "Show the Shift symbol in the corner of a key").OnEvent("Click", (c, *) => SetKbHints(c.Value))
+    g.AddCheckbox("xs y+8 Checked" spaceSlide, "Slide along Space to move the text cursor").OnEvent("Click", (c, *) => SetSpaceSlide(c.Value))
     g.AddText("xs y+16 w150", "Hold a key for accents:")
     names := [], holds := [], pick := 1
     for ms, name in HOLD_DELAYS
         names.Push(name), holds.Push(ms), pick := ms = kbHoldMs ? names.Length : pick
     g.AddDropDownList("x+8 yp-4 w240 Choose" pick, names).OnEvent("Change", (c, *) => SetHoldDelay(holds[c.Value]))
-    g.AddCheckbox("xs y+8 Checked" spaceSlide, "Slide along Space to move the text cursor").OnEvent("Click", (c, *) => SetSpaceSlide(c.Value))
     AddSlider(g, "Key height:", 70, 160, 5, kbHeightPct, "%", SetKeyHeight)
     AddSlider(g, "Key text size:", 60, 150, 5, kbTextPct, "%", SetKeyText)
 
@@ -3630,6 +3635,8 @@ ShowSettings() {
     AddSlider(g, "Toolbar when not used:", 20, 100, 5, barOpacity, "%", SetBarOpacity)
     g.AddText("xs+158 y+2 w260 cGray", "(100% is solid; less fades it after 3 seconds)")
     g.AddCheckbox("xs y+12 Checked" barAutoHide, "Tuck a docked toolbar into the edge when it isn't used").OnEvent("Click", (c, *) => SetBarAutoHide(c.Value))
+    g.AddText("xs y+16 w150", "Screenshot button:")
+    AddChoice(g, "x+8 yp-4 w240", SNIP_MODES, snipMode, SetSnipMode)
 
     ; ---- General
     tabs.UseTab(1)
@@ -4183,6 +4190,11 @@ SetKbHints(on) {
     RedrawKeyboard()
 }
 
+SetSpaceSlide(on) {
+    global spaceSlide := !!on
+    IniWrite(spaceSlide, iniFile, "Keyboard", "spaceSlide")
+}
+
 SetShiftClear(on) {
     global kbShiftClear := !!on
     IniWrite(kbShiftClear, iniFile, "Keyboard", "shiftClear")
@@ -4190,11 +4202,6 @@ SetShiftClear(on) {
 }
 
 SetHoldDelay(ms) {
-SetSpaceSlide(on) {
-    global spaceSlide := !!on
-    IniWrite(spaceSlide, iniFile, "Keyboard", "spaceSlide")
-}
-
     global kbHoldMs := ms
     IniWrite(ms, iniFile, "Keyboard", "holdDelay")
 }
@@ -4620,4 +4627,5 @@ SaveAll(*) {
 #Include ui\Hotkeys.ahk
 #Include ui\Idle.ahk
 #Include ui\Profiles.ahk
+#Include ui\Snip.ahk
 #Include ui\Words.ahk

@@ -332,6 +332,7 @@ E2ERun() {
     Section("keyboard keys", TestKeyboardKeys)
     Section("swipe and accents", TestSwipeAccents)
     Section("sliding along Space", TestSpaceSlide)
+    Section("screenshot", TestScreenshot)
     Section("handwriting", TestHandwriting)
     Section("undo and redo", TestUndoRedo)
     Section("dictation", TestDictation)
@@ -702,10 +703,12 @@ TestBarButtons() {
     SetBarState("full", false)
     EdReset()
     keys := Map("copy", "^c", "paste", "^v", "switch", "!Tab", "tasks", "#Tab", "screenshot", "PrintScreen")
+    SetSnipMode("windows")
     for icon, ev in keys {
         TapBtn(BarItem(icon))
         Ok(icon " sends " ev, Sent(ev))
     }
+    SetSnipMode("crop")
     ED.text := "abc"
     TapBtn(BarItem("back"))
     Check("Backspace", ED.text, "ab")
@@ -1205,6 +1208,65 @@ TestSpaceSlide() {
     SetSpaceSlide(false), EdReset(), Slide(-1)
     Check("turned off: a space", ED.text JoinList(ED.events) IniGet("Keyboard", "spaceSlide"), " 0")
     SetSpaceSlide(true), KbResetState(), EdReset(), HidePad()
+}
+
+; ---- the Screenshot button -----------------------------------------------------------------------
+; The picture on the clipboard: [width, height, bits a pixel, the colours at its corners], or 0.
+ClipPicture() {
+    if !DllCall("IsClipboardFormatAvailable", "uint", 8) || !DllCall("OpenClipboard", "ptr", A_ScriptHwnd)
+        return 0
+    p := DllCall("GlobalLock", "ptr", h := DllCall("GetClipboardData", "uint", 8, "ptr"), "ptr")
+    w := NumGet(p, 4, "int"), ht := NumGet(p, 8, "int"), bits := NumGet(p, 14, "ushort"), row := (w * 3 + 3) & ~3, colours := ""
+    for at in [[0, 0], [w - 1, 0], [0, ht - 1], [w - 1, ht - 1]]
+        colours .= Format("{:06X} ", NumGet(p, 40 + at[2] * row + at[1] * 3, "uint") & 0xFFFFFF)
+    DllCall("GlobalUnlock", "ptr", h), DllCall("CloseClipboard")
+    return [w, ht, bits, RTrim(colours)]
+}
+TestScreenshot() {
+    keep := ClipboardAll()
+    SetMode("float"), SetBarState("full", false)
+    wa := WorkArea(), X := wa.l + 100, Y := wa.t + 150
+    g := Gui("+AlwaysOnTop -Caption +ToolWindow -DPIScale +E0x08000000", "PenBar test picture")
+    g.BackColor := "2060C0", g.Show("NA x" X " y" Y " w400 h300")
+    WinMove(X + 20, Y + 20, , , bar), RaiseOnTop(), Settle(150)      ; the toolbar covers part of it
+    lp(px, py) => ((py - snip.y) << 16) | ((px - snip.x) & 0xFFFF)
+    Send_(msg, px, py) => SnipMouse(0, lp(px, py), msg, snip.hwnd)
+    Shown(w) => !!DllCall("IsWindowVisible", "ptr", w.Hwnd)
+    Open() {
+        A_Clipboard := "before"
+        TapBtn(BarItem("screenshot"))
+        return WaitFor(() => snip && snip.hwnd && DllCall("IsWindowVisible", "ptr", snip.hwnd) && Sleep(60) = "")
+    }
+    CoordMode("Pixel", "Screen")
+    front := WinExist("A")
+    Ok("the button dims the screen", Open())
+    Ok("the toolbar is out of the way", !Shown(bar))
+    Check("the app keeps the focus", WinExist("A"), front)
+    Ok("dimmed", PixelGetColor(X + 200, Y + 150) != 0x2060C0)
+    Send_(0x201, X + 210, Y + 110), Send_(0x200, X + 100, Y + 60), Send_(0x200, X + 10, Y + 10), Settle(60)
+    Check("clear inside the box", PixelGetColor(X + 100, Y + 60), "0x2060C0")
+    Ok("and dimmed outside", PixelGetColor(X + 300, Y + 200) != 0x2060C0)
+    Send_(0x202, X + 10, Y + 10)
+    Ok("lifted: done", WaitFor(() => !snip))
+    pic := ClipPicture()
+    Ok("a picture is on the clipboard", pic)
+    Check("the box, without the toolbar over it", pic ? pic[1] "x" pic[2] " " pic[3] " " pic[4] : "", "200x100 24 2060C0 2060C0 2060C0 2060C0")
+    Ok("the toolbar is back", Shown(bar) && IsTopmost(bar))
+    ; a tap cancels, a line starts over, and the pad comes back too
+    ShowPad("both"), Settle(60)
+    Open(), Ok("the pad is out of the way", !Shown(pad))
+    Send_(0x201, X + 10, Y + 10), Send_(0x200, X + 200, Y + 11), Send_(0x202, X + 200, Y + 11), Settle(60)
+    Ok("a line: draw again", snip && !snip.box)
+    Send_(0x201, X + 10, Y + 10), Send_(0x202, X + 12, Y + 11)
+    Ok("a tap cancels", WaitFor(() => !snip))
+    Check("the clipboard is as it was", A_Clipboard, "before")
+    Ok("the pad and the toolbar are back", Shown(pad) && Shown(bar))
+    HidePad()
+    Open(), SnipCancel()
+    Ok("Esc cancels", WaitFor(() => !snip))
+    Ok("the closed pad stays closed", !Shown(pad))
+    g.Destroy(), A_Clipboard := keep
+    SetBarState("tiny", false), EdReset()
 }
 
 TestHandwriting() {
