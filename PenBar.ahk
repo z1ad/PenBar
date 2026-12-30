@@ -176,6 +176,7 @@ HOLD_DELAYS := Map(300, "Short (0.3 s)", 500, "Medium (0.5 s)", 800, "Long (0.8 
 if !HOLD_DELAYS.Has(kbHoldMs)
     kbHoldMs := 300
 INK_COLORS := [["white", "Default", 0xFFFFFF], ["yellow", "Yellow", 0x60E0FF], ["blue", "Light blue", 0xFFC87F],
+spaceSlide := IniInt("Keyboard", "spaceSlide", 1)     ; slide along Space to move the text cursor
                ["green", "Green", 0x7CE07C], ["pink", "Pink", 0xC88FFF],
                ["custom", "My own", ThemeBGR(ColorOr(IniRead(iniFile, "Pad", "inkCustom", ""), "E07A1F"))]]   ; colours are BGR
 INK_WIDTHS := [["thin", "Thin", 2], ["medium", "Medium", 3], ["thick", "Thick", 5]]
@@ -240,7 +241,7 @@ padResizer := 0, padTopH := 0, padMinW := 0, resizing := false, resizeStart := 0
 padW := IniRead(iniFile, "Pad", "w", ""), padH := IniRead(iniFile, "Pad", "h", "")
 kbPic := 0, kbBmp := 0, kbDC := 0, kbW := 0, kbH := 0, kbOrigin := [0, 0], kbKeys := [], kbLayoutKey := ""
 kbLayer := "abc", kbShift := 0, kbLastShift := 0, kbDown := 0, kbPtr := 0, kbMouse := false
-kbPath := [], kbSwiping := false, kbWord := "", kbQueue := [], altMode := "ink"
+kbPath := [], kbSwiping := false, kbSlide := 0, kbWord := "", kbQueue := [], altMode := "ink"
 kbMods := Map("ctrl", false, "alt", false, "win", false, "fn", false), kbPopup := 0, kbCaps := false
 kbCache := Map(), kbCacheSize := ""
 kbCenters := Map(), kbTemplates := Map()
@@ -2372,8 +2373,8 @@ KbProcess() {
 }
 
 KbOnDown(p) {
-    global kbDown, kbPath, kbSwiping, kbPopup, kbShift, kbWord
-    kbPath := [KbLocal(p)], kbSwiping := false, kbPopup := 0
+    global kbDown, kbPath, kbSwiping, kbSlide, kbPopup, kbShift, kbWord
+    kbPath := [KbLocal(p)], kbSwiping := false, kbSlide := 0, kbPopup := 0
     if padMode = "both" && strokes.Length && !curStroke {
         SetTimer(DoRecognize, 0)                      ; type the handwriting first, so text stays in order
         DoRecognize()
@@ -2414,6 +2415,11 @@ KbOnMove(p) {
     ; Starting on a letter and sliding about a key's width: swipe typing.
     if kbLayer = "abc" && kbDown && kbDown.k = "char" && kbDown.v ~= "^[a-z]$" && PathLength(kbPath) > KeyUnit() * 0.6 {
         kbSwiping := true, kbDown := 0
+    if kbSlide
+        return KbSlideTo(lp[1])
+    if spaceSlide && kbDown && kbDown.k = "space" && !KbModsActive() && KbKeyAt(kbKeys, kbPath[1]) = kbDown
+        && KbSlideStarts(kbPath[1], lp, KeyUnit())
+        return KbSlideBegin(lp[1])
         SetTimer(KbRepeat, 0)
         RenderKeyboard()
         loop kbPath.Length - 1
@@ -2429,13 +2435,19 @@ KbOnMove(p) {
 }
 
 KbOnUp() {
-    global kbDown, kbSwiping, kbPopup
+    global kbDown, kbSwiping, kbSlide, kbPopup
     SetTimer(KbRepeat, 0), SetTimer(KbLongPress, 0)
     if kbPopup {
         c := kbPopup.sel ? kbPopup.keys[kbPopup.sel].ch : ""
         kbPopup := 0, kbDown := 0
         if c != ""
             KbTypeChar(c)
+    if kbSlide {                                      ; the cursor is where it should be: no space
+        kbSlide := 0, kbDown := 0
+        KbShiftUsed()
+        RenderKeyboard()
+        return
+    }
         RenderKeyboard()
         return
     }
@@ -2460,6 +2472,22 @@ KbLongPress() {
     global kbPopup
     if !kbDown || kbSwiping || kbDown.k != "char" || !KbHasAlts(kbDown)
         return
+; Slide along Space: the text cursor follows, a character at a time (selecting
+; with Shift on), until the finger lifts, wherever it goes. Like the arrows, it
+; ends the word being typed. Starts where it stops being a tap.
+KbSlideBegin(x) {
+    global kbSlide
+    EnsureTarget(), ForgetHist()
+    kbSlide := {x: x, step: KeyUnit() * KB_SLIDE_STEP, pre: kbShift > 0 ? "+" : ""}
+}
+
+KbSlideTo(x) {
+    if n := KbSlideSteps(kbSlide.x, x, kbSlide.step) {
+        kbSlide.x += n * kbSlide.step
+        Out(kbSlide.pre "{" (n < 0 ? "Left " : "Right ") Abs(n) "}")
+    }
+}
+
     ; the plain letter comes first, right above your finger, so a hold that
     ; changes nothing still types the normal letter
     chars := KbAltChars(kbDown.v, KbUpper(), kbDown.HasProp("digit") ? kbDown.digit : "", kbLayoutName = "turkish")
@@ -3555,6 +3583,7 @@ ShowSettings() {
     for ms, name in HOLD_DELAYS
         names.Push(name), holds.Push(ms), pick := ms = kbHoldMs ? names.Length : pick
     g.AddDropDownList("x+8 yp-4 w240 Choose" pick, names).OnEvent("Change", (c, *) => SetHoldDelay(holds[c.Value]))
+    g.AddCheckbox("xs y+8 Checked" spaceSlide, "Slide along Space to move the text cursor").OnEvent("Click", (c, *) => SetSpaceSlide(c.Value))
     AddSlider(g, "Key height:", 70, 160, 5, kbHeightPct, "%", SetKeyHeight)
     AddSlider(g, "Key text size:", 60, 150, 5, kbTextPct, "%", SetKeyText)
 
@@ -4161,6 +4190,11 @@ SetShiftClear(on) {
 }
 
 SetHoldDelay(ms) {
+SetSpaceSlide(on) {
+    global spaceSlide := !!on
+    IniWrite(spaceSlide, iniFile, "Keyboard", "spaceSlide")
+}
+
     global kbHoldMs := ms
     IniWrite(ms, iniFile, "Keyboard", "holdDelay")
 }

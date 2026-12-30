@@ -189,6 +189,16 @@ KbKeyChar(key, st) {
     return KbIsUpper(st) ? KbCapital(c, st.turkish) : c
 }
 
+; ---- sliding along Space -----------------------------------------------------------
+KB_SLIDE_STEP := 0.3                                 ; key widths for each character the cursor moves
+
+; Has a press on Space become a slide? Sideways, and further than a hasty tap slips.
+KbSlideStarts(from, p, unit) => Abs(p[1] - from[1]) > unit * 0.5 && Abs(p[1] - from[1]) > Abs(p[2] - from[2])
+
+; Whole characters from the last one to x: negative to the left, 0 until a full
+; step, so a finger that trembles doesn't move the cursor to and fro.
+KbSlideSteps(from, x, step) => Integer((x - from) / step)
+
 KbHasAlts(key) => key.HasProp("digit") || KB_ALTS.Has(StrLower(key.v))
 
 ; Hold a key: the plain character first (so a hold that changes nothing still

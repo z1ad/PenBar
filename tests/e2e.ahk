@@ -331,6 +331,7 @@ E2ERun() {
     Section("keyboard typing", TestKeyboardTyping)
     Section("keyboard keys", TestKeyboardKeys)
     Section("swipe and accents", TestSwipeAccents)
+    Section("sliding along Space", TestSpaceSlide)
     Section("handwriting", TestHandwriting)
     Section("undo and redo", TestUndoRedo)
     Section("dictation", TestDictation)
@@ -1174,6 +1175,38 @@ TestSwipeAccents() {
 }
 
 ; ---- handwriting ------------------------------------------------------------------------------
+TestSpaceSlide() {
+    global kbShift
+    ShowPad("both"), SetPadMode("both"), KbResetState(), EdReset()
+    Slide(steps, stop := 0) {                        ; from the middle of Space, a character at a time
+        p := KeyPt(KbFind("space")), u := KeyUnit(), dir := steps < 0 ? -1 : 1
+        KbOnDown(p)
+        KbOnMove([p[1] + dir * u * 0.55, p[2]])       ; past a tap: the slide starts
+        loop Abs(steps)
+            KbOnMove([p[1] + dir * u * (0.55 + (A_Index + 0.1) * KB_SLIDE_STEP), p[2] - (A_Index > 1 ? 3 * u : 0)])
+        if !stop
+            KbOnUp()
+    }
+    KbType("hello")
+    Slide(-3)
+    Check("slide left: the cursor moves, no space is typed", ED.text " " JoinList(ED.events), "hello Left,Left,Left")
+    Ok("nothing is left pressed", !kbDown && !kbSlide)
+    Ok("Undo and suggestions let go of the word", !hist.Length && kbWord = "" && !curAlts.Length)
+    EdReset(), Slide(2)
+    Check("slide right", ED.text JoinList(ED.events), "Right,Right")
+    EdReset(), kbShift := 1, Slide(-2)
+    Check("with Shift on it selects", JoinList(ED.events), "+Left,+Left")
+    Check("and Shift is used up", kbShift, 0)
+    EdReset(), KbTap("space")
+    Check("a tap still types a space", ED.text JoinList(ED.events), " ")
+    p := KeyPt(KbFind("space")), EdReset()
+    KbOnDown(p), KbOnMove([p[1] + KeyUnit() * 0.3, p[2]]), KbOnUp()
+    Check("so does one that slips", ED.text JoinList(ED.events), " ")
+    SetSpaceSlide(false), EdReset(), Slide(-1)
+    Check("turned off: a space", ED.text JoinList(ED.events) IniGet("Keyboard", "spaceSlide"), " 0")
+    SetSpaceSlide(true), KbResetState(), EdReset(), HidePad()
+}
+
 TestHandwriting() {
     global delayMs
     ShowPad(), EdReset()

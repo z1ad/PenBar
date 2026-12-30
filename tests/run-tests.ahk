@@ -733,6 +733,14 @@ Check("so do letters beyond Western Europe", KbWordAfter("kup", "ą") KbWordAfte
 Check("a multiplication sign does not", KbWordAfter("a", "×"), "")
 Check("a digit ends the word", KbWordAfter("abc", "1"), "")
 
+
+; ---- sliding along Space ---------------------------------------------------------
+Check("a tap on Space that slips a little", KbSlideStarts([300, 50], [330, 50], 80), false)
+Check("sliding sideways", KbSlideStarts([300, 50], [255, 60], 80), true)
+Check("sliding up is no cursor move", KbSlideStarts([300, 50], [345, 0], 80), false)
+Check("less than a step: stay", KbSlideSteps(300, 323, 24) KbSlideSteps(300, 277, 24), "00")
+Check("a quick slide moves several", KbSlideSteps(300, 375, 24) "," KbSlideSteps(300, 225, 24), "3,-3")
+
 summary := passed " passed, " failed " failed"
 try FileAppend(out summary "`n", "*")
 catch

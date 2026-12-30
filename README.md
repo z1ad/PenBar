@@ -44,6 +44,7 @@ PenBar turns your tablet or 2-in-1 into a complete keyboard-free setup:
   delay.
 - **Word suggestions** as you type. Tap one to finish the word.
 - **Hold a key** for accents and extra symbols (é, ñ, ü, €, …).
+- **Slide along Space** to move the text cursor, or to select with Shift on.
 - A number row on the main page, a **symbols page** laid out like a real
   keyboard, and a second page with **F1–F12, arrows, Home/End, PgUp/PgDn,
   Esc and Del**.

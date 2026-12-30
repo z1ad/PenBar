@@ -2,6 +2,13 @@
 
 Each release on GitHub uses its section below as the release notes.
 
+## Unreleased
+
+### New
+
+- **Slide along Space to move the text cursor**, one character at a time. With
+  Shift on, it selects. Turn it off in Settings → Keyboard.
+
 ## 1.3.1
 
 **Updating from 1.2.0 or 1.3.0:** those versions ignore the first Exit, so choose
