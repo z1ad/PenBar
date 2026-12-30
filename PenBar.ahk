@@ -14,7 +14,7 @@
 ;   Dock       dock the bar on any screen edge or float it. The arrow minimizes it.
 ;   Tap a text field with the pen or a finger to open the pad or keyboard (the
 ;   one used last); tap elsewhere to close it.
-;   Drag the move handle to move the bar or pad. Positions are remembered.
+;   Drag the move handle, or any button, to move the bar or pad. Positions are remembered.
 ;   More options: right-click the green "H" tray icon.
 
 #Requires AutoHotkey v2.0
@@ -214,7 +214,7 @@ BAR_ITEMS := [  ; an icon starting with @ is drawn by PenBar (no font has it)
 
 ; ---- state ------------------------------------------------------------------
 bar := 0, pad := 0, padGrip := 0, padVisible := false
-settingsPlace := 0, barState := "full", tinyDrag := 0, extra := [], altBtns := [], curAlts := []
+settingsPlace := 0, barState := "full", dragPress := 0, padPress := 0, extra := [], altBtns := [], curAlts := []
 lastWin := 0
 hist := [], redoStack := []            ; text typed by PenBar, for word-level undo
 histWin := 0, histTick := 0, histCaret := ""
@@ -621,6 +621,7 @@ BuildBarNow() {
 
     ; controls (positions are set below)
     SetIconFont(bar)
+    global dragPress := 0                                ; a press on the old bar ended with it
     barGrip := bar.AddText("x0 y0 w" ICON_W " h" BTN_H " Center +0x200 c" GRIP, Chr(IC["move"]))
     barGrip.OnEvent("Click", (*) => PostMessage(0xA1, 2, 0, , bar))
     labelsBtn := MakeButton(bar, "settings", "", "x0 y0", 0, (*) => ShowSettings())
@@ -634,9 +635,9 @@ BuildBarNow() {
         extra.Push(b)
     }
     writeBtn := extra[1]
-    ; tiny view: one icon showing the pad's last mode (tap expands to the
-    ; minimized row, drag moves the bar; see OnMouse)
-    tinyBtn := MakeButton(bar, TOOL_ICON.Has(lastTool) ? TOOL_ICON[lastTool] : "write", "", "x0 y0", 0, (*) => 0)
+    ; tiny view: one icon showing the pad's last mode (tap opens the
+    ; pad and expands the bar; see TinyTap)
+    tinyBtn := MakeButton(bar, TOOL_ICON.Has(lastTool) ? TOOL_ICON[lastTool] : "write", "", "x0 y0", 0, (*) => TinyTap())
 
     ; tooltips
     Tip(barGrip, "Move (drag)"), Tip(labelsBtn, "Settings"), Tip(compactBtn, "Minimize (the pad's minimal view)")
@@ -1216,7 +1217,6 @@ BarDropped(mx, my) {
 ; Closing that tool shrinks the bar back to the icon, unless the bar was
 ; expanded by hand or another tool was opened meanwhile (see ForgetTinyReturn).
 TinyTap() {
-    Flash(tinyBtn)
     if padVisible                                    ; the bar stayed minimal when the pad opened
         HidePad(), PadDismissed()
     else
@@ -1787,8 +1787,11 @@ OnPointer(wParam, lParam, msg, hwnd) {
         }
         return 0
     }
-    if hwnd != pad.Hwnd
+    if hwnd != pad.Hwnd {
+        if padPress && id = padPress.id || msg = 0x246 && DragWindow(hwnd) = pad && (PointerType(id) = 2 || PointerType(id) = 3)
+            return ButtonPointer(id, msg, hwnd, lParam << 48 >> 48, lParam << 32 >> 48)
         return
+    }
     t := PointerType(id)
     if padMode = "keys"
         return KbPointer(id, t, msg, lParam)
@@ -1911,7 +1914,9 @@ PadDockAt(mx, my) {
 }
 
 OnPointerLost(wParam, lParam, msg, hwnd) {
-    global penId, resizePtr
+    global penId, resizePtr, padPress
+    if padPress && (wParam & 0xFFFF) = padPress.id
+        padPress := 0
     if resizePtr && (wParam & 0xFFFF) = resizePtr {   ; pen lost mid-resize: finish where it is
         resizePtr := 0
         CoordMode("Mouse", "Screen"), MouseGetPos(&mx, &my)
@@ -1948,31 +1953,10 @@ PenHistory(id) {
 }
 
 OnMouse(wParam, lParam, msg, hwnd) {
-    global mouseInk, resizing, resizeStart, padW, padH, resizeGhost, tinyDrag
+    global mouseInk, resizing, resizeStart, padW, padH, resizeGhost
     if msg = 0x200 && TIPS.Has(hwnd)                 ; tooltips for the mouse only, not pen / touch hover
         && (DllCall("GetMessageExtraInfo", "ptr") & 0xFFFFFF00) != 0xFF515700
         TipHover(hwnd)
-    ; Tiny bar icon: a tap opens the pad, a drag moves the bar.
-    if tinyBtn && hwnd = tinyBtn.icon.Hwnd {
-        CoordMode("Mouse", "Screen"), MouseGetPos(&mx, &my)
-        if msg = 0x201 || msg = 0x203 {
-            WinGetPos(&bx, &by, , , bar)
-            tinyDrag := [mx, my, bx, by]
-            DllCall("SetCapture", "ptr", hwnd)
-        } else if tinyDrag && msg = 0x200 {
-            if Abs(mx - tinyDrag[1]) >= 8 || Abs(my - tinyDrag[2]) >= 8 {
-                d := tinyDrag, tinyDrag := 0
-                DllCall("ReleaseCapture")
-                WinMove(d[3] + mx - d[1], d[4] + my - d[2], , , bar)
-                PostMessage(0xA1, 2, 0, , bar)     ; hand over to the system move loop
-            }
-        } else if tinyDrag && msg = 0x202 {
-            tinyDrag := 0
-            DllCall("ReleaseCapture")
-            TinyTap()
-        }
-        return 0
-    }
     ; Drag the corner to resize the pad: an outline follows the pointer, and the
     ; pad is resized once when you let go (no flicker while dragging).
     if padResizer && hwnd = padResizer.Hwnd {
@@ -1988,6 +1972,8 @@ OnMouse(wParam, lParam, msg, hwnd) {
         }
         return 0
     }
+    if win := DragWindow(hwnd)
+        return ButtonMouse(win, wParam, msg, hwnd)
     if !pad || hwnd != pad.Hwnd
         return
     x := lParam << 48 >> 48, y := lParam << 32 >> 48
@@ -2016,6 +2002,77 @@ OnMouse(wParam, lParam, msg, hwnd) {
         mouseInk := false
         DllCall("ReleaseCapture")
         EndStroke()
+    }
+    return 0
+}
+
+; Any button moves the bar or pad it is on: a press that moves is a drag, one that
+; doesn't is a tap, so buttons act when you let go. Not the keyboard's keys: they
+; are one picture, where a slide types a word and holding Backspace repeats.
+; DragWindow: the window that a press at hwnd can move, or 0. (The move handles
+; and the resize button have their own ways.)
+DragWindow(hwnd) {
+    if bar && hwnd = bar.Hwnd                         ; between the buttons
+        return bar
+    c := GuiCtrlFromHwnd(hwnd)
+    if !c || (bar && hwnd = barGrip.Hwnd) || (pad && hwnd = padGrip.Hwnd)
+        return 0
+    return (bar && c.Gui = bar) || (pad && c.Gui = pad) ? c.Gui : 0
+}
+
+; Tap a button: the same notification that Windows sends for a click.
+ClickButton(win, hwnd) {
+    if hwnd != win.Hwnd
+        PostMessage(0x111, DllCall("GetDlgCtrlID", "ptr", hwnd), hwnd, , win)   ; WM_COMMAND, STN_CLICKED
+}
+
+ButtonMouse(win, wParam, msg, hwnd) {
+    global dragPress
+    if win = pad && (DllCall("GetMessageExtraInfo", "ptr") & 0xFFFFFF00) = 0xFF515700
+        return 0                                      ; pen / finger on the pad: see ButtonPointer
+    CoordMode("Mouse", "Screen"), MouseGetPos(&mx, &my)
+    if msg = 0x201 || msg = 0x203 {
+        WinGetPos(&wx, &wy, , , win)
+        dragPress := {x: mx, y: my, wx: wx, wy: wy, moving: false}
+        DllCall("SetCapture", "ptr", hwnd)
+        return 0
+    }
+    if !(d := dragPress)
+        return 0
+    if msg = 0x200 && (wParam & 1) {
+        if !d.moving && TapGesture(mx - d.x, my - d.y, A_ScreenDPI / 96) = "drag"
+            d.moving := true, TipHide()
+        if d.moving                                   ; by hand: the system move loop doesn't follow a pen
+            DllCall("SetWindowPos", "ptr", win.Hwnd, "ptr", 0, "int", d.wx + mx - d.x, "int", d.wy + my - d.y,
+                "int", 0, "int", 0, "uint", 0x15)     ; same size, order and focus
+        return 0
+    }
+    dragPress := 0                                    ; let go (or that happened where we didn't see it)
+    DllCall("ReleaseCapture")
+    if d.moving
+        OnExitMove(0, 0, 0x232, win.Hwnd)             ; dock, float or save the new place
+    else if msg = 0x202
+        ClickButton(win, hwnd)
+    return 0
+}
+
+; Pen / finger on one of the pad's buttons, at (x, y) on the screen. Once it is
+; a drag, OnPointer moves the pad as it does for the move handle.
+ButtonPointer(id, msg, hwnd, x, y) {
+    global padPress, padDrag
+    if msg = 0x246 {
+        WinGetPos(&wx, &wy, , , pad)
+        padPress := {id: id, x: x, y: y, wx: wx, wy: wy}
+    } else if msg = 0x245 {
+        if TapGesture(x - padPress.x, y - padPress.y, A_ScreenDPI / 96) = "drag" {
+            ; a hand resting on the buttons while writing moves nothing
+            if PointerType(id) = 3 || !(penId || IsPalm(id) || A_TickCount - lastInkTick < 700)
+                padDrag := padPress
+            padPress := 0
+        }
+    } else {
+        padPress := 0
+        ClickButton(pad, hwnd)
     }
     return 0
 }
