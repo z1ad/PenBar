@@ -2033,23 +2033,26 @@ ButtonMouse(win, wParam, msg, hwnd) {
     CoordMode("Mouse", "Screen"), MouseGetPos(&mx, &my)
     if msg = 0x201 || msg = 0x203 {
         WinGetPos(&wx, &wy, , , win)
-        dragPress := {x: mx, y: my, wx: wx, wy: wy}
+        dragPress := {x: mx, y: my, wx: wx, wy: wy, moving: false}
         DllCall("SetCapture", "ptr", hwnd)
-    } else if dragPress && msg = 0x200 {
-        d := dragPress
-        if !(wParam & 1) {                            ; let go somewhere we didn't see
-            dragPress := 0
-        } else if TapGesture(mx - d.x, my - d.y, A_ScreenDPI / 96) = "drag" {
-            dragPress := 0, TipHide()
-            DllCall("ReleaseCapture")
-            WinMove(d.wx + mx - d.x, d.wy + my - d.y, , , win)
-            PostMessage(0xA1, 2, 0, , win)            ; hand over to the system move loop
-        }
-    } else if dragPress && msg = 0x202 {
-        dragPress := 0
-        DllCall("ReleaseCapture")
-        ClickButton(win, hwnd)
+        return 0
     }
+    if !(d := dragPress)
+        return 0
+    if msg = 0x200 && (wParam & 1) {
+        if !d.moving && TapGesture(mx - d.x, my - d.y, A_ScreenDPI / 96) = "drag"
+            d.moving := true, TipHide()
+        if d.moving                                   ; by hand: the system move loop doesn't follow a pen
+            DllCall("SetWindowPos", "ptr", win.Hwnd, "ptr", 0, "int", d.wx + mx - d.x, "int", d.wy + my - d.y,
+                "int", 0, "int", 0, "uint", 0x15)     ; same size, order and focus
+        return 0
+    }
+    dragPress := 0                                    ; let go (or that happened where we didn't see it)
+    DllCall("ReleaseCapture")
+    if d.moving
+        OnExitMove(0, 0, 0x232, win.Hwnd)             ; dock, float or save the new place
+    else if msg = 0x202
+        ClickButton(win, hwnd)
     return 0
 }
 
